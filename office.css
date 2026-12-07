@@ -1,19 +1,33 @@
 body.office { overflow: hidden; }
 
+body.office { --bar: 52px; --tools: 0px; }
+body.office.tools-on { --tools: 46px; }
+
 #bar {
-  position: fixed; inset: 0 0 auto 0; height: 48px; z-index: 3;
+  position: fixed; inset: 0 0 auto 0; height: var(--bar); z-index: 4;
   display: flex; align-items: center; gap: .5rem;
-  padding: 0 .6rem;
-  background: var(--bg);
+  padding: 0 .75rem;
+  background: var(--surface);
   border-bottom: 1px solid var(--border);
 }
-#bar button { padding: .35rem .75rem; white-space: nowrap; }
+#bar button {
+  display: inline-flex; align-items: center; gap: .4rem;
+  height: 34px; padding: 0 .8rem;
+  border-radius: 9px; white-space: nowrap; font-size: .92rem;
+  background: transparent;
+  transition: background .12s, border-color .12s;
+}
+#bar button:hover:not(:disabled) { background: var(--bg); }
+#bar button.icon { width: 34px; padding: 0; justify-content: center; border-color: transparent; }
+#bar button.primary { background: var(--accent); border-color: var(--accent); }
+#bar button.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+#bar button svg { flex: none; }
 #bar #doc-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #bar #doc-state { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 #qtcanvas {
-  position: fixed; left: 0; top: 48px;
-  width: 100vw; height: calc(100vh - 48px);
+  position: fixed; left: 0; top: calc(var(--bar) + var(--tools));
+  width: 100vw; height: calc(100vh - var(--bar) - var(--tools));
   outline: none;
   cursor: default;
   visibility: hidden;
@@ -21,7 +35,7 @@ body.office { overflow: hidden; }
 body.ready #qtcanvas { visibility: visible; }
 
 #splash {
-  position: fixed; inset: 48px 0 0 0; z-index: 2;
+  position: fixed; inset: var(--bar) 0 0 0; z-index: 3;
   display: grid; place-items: center;
   background: var(--bg);
   padding: 1rem;
@@ -53,15 +67,69 @@ dialog li button { padding: .15rem .5rem; font-size: .8rem; }
 dialog li.none { color: var(--muted); border: 0; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: .5rem; margin-top: 1rem; }
 
-#bar .group { display: flex; gap: .25rem; }
-#bar .group button { min-width: 2.2rem; padding: .35rem .5rem; font-size: 1.05rem; line-height: 1.2; }
-#bar .toggle { display: flex; align-items: center; gap: .35rem; font-size: .9rem; white-space: nowrap; cursor: pointer; }
-#bar .toggle input { padding: 0; }
-@media (max-width: 760px) {
-  #bar #doc-state, #bar .toggle { display: none; }
-}
-
 #bar button.accent { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 #draw-tools { display: flex; align-items: center; gap: .5rem; white-space: nowrap; }
 /* Pendant l'édition d'un dessin, seules les actions du dessin restent proposées. */
-body.drawing #bar .toggle, body.drawing #btn-fonts, body.drawing #btn-pdf, body.drawing #btn-save { display: none; }
+body.drawing #bar .switch, body.drawing #btn-fonts, body.drawing #btn-pdf, body.drawing #btn-save { display: none; }
+
+/* Interrupteur « Interface complète » */
+.switch { display: inline-flex; align-items: center; gap: .45rem; font-size: .88rem; color: var(--muted); white-space: nowrap; cursor: pointer; }
+.switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+.switch .track {
+  position: relative; width: 32px; height: 18px; border-radius: 9px;
+  background: var(--border); transition: background .15s;
+}
+.switch .track::after {
+  content: ""; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px;
+  border-radius: 50%; background: var(--surface); box-shadow: 0 1px 2px rgba(0, 0, 0, .3);
+  transition: transform .15s;
+}
+.switch input:checked + .track { background: var(--accent); }
+.switch input:checked + .track::after { transform: translateX(14px); }
+.switch input:focus-visible + .track { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Barre d'outils de l'interface épurée */
+#tools {
+  position: fixed; inset: var(--bar) 0 auto 0; height: 46px; z-index: 3;
+  display: none; align-items: center; gap: 2px;
+  padding: 0 .6rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .06);
+  overflow-x: auto; scrollbar-width: none;
+}
+#tools::-webkit-scrollbar { display: none; }
+body.tools-on #tools { display: flex; }
+#tools .sep { flex: none; width: 1px; height: 22px; margin: 0 .45rem; background: var(--border); }
+#tools button {
+  flex: none; display: grid; place-items: center;
+  width: 34px; height: 34px; padding: 0;
+  border: 0; border-radius: 8px; background: transparent; color: var(--text);
+  transition: background .12s, color .12s;
+}
+#tools button:hover:not(:disabled) { background: var(--bg); }
+#tools button.on { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+#tools button:disabled { opacity: .32; }
+#tools .swatch { fill: var(--swatch, #c9211e); }
+
+/* Petits panneaux déroulants (couleurs, taille du tableau) */
+#popover {
+  position: fixed; z-index: 6;
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, .18);
+  padding: .6rem;
+}
+#popover .title { font-size: .8rem; color: var(--muted); margin: 0 0 .45rem; text-align: center; }
+#popover .colors { display: grid; grid-template-columns: repeat(6, 24px); gap: 6px; }
+#popover .colors button { width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 1px solid rgba(0, 0, 0, .18); }
+#popover .colors button:hover { transform: scale(1.15); }
+#popover .grid { display: grid; grid-template-columns: repeat(8, 18px); gap: 3px; }
+#popover .grid i { width: 18px; height: 18px; border: 1px solid var(--border); border-radius: 3px; cursor: pointer; }
+#popover .grid i.in { background: color-mix(in srgb, var(--accent) 30%, transparent); border-color: var(--accent); }
+
+@media (max-width: 820px) {
+  #bar #doc-state, #bar .switch, #bar button:not(.icon) .label { display: none; }
+  #bar button:not(.icon) { padding: 0 .55rem; }
+  #bar #draw-tools .label { display: inline; }
+}

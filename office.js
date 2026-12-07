@@ -7,6 +7,7 @@ import { ZetaHelperMain } from './vendor/zetajs/zetaHelper.js';
 import * as store from './store.js';
 import * as fonts from './fonts.js';
 import * as drive from './drive.js';
+import { ICONS } from './icons.js';
 
 const $ = (id) => document.getElementById(id);
 const FONT_DIR = '/instdir/share/fonts/truetype/';
@@ -53,11 +54,17 @@ function updateState() {
   $('doc-state').textContent = modified ? '● modifications non enregistrées' : '';
   $('btn-save').disabled = !helper || busy;
   $('btn-pdf').disabled = !helper || busy;
-  for (const el of document.querySelectorAll('#edit-tools button, #full-ui')) el.disabled = !helper;
+  $('full-ui').disabled = !helper;
+  // La barre d'outils maison accompagne l'interface épurée ; LibreOffice et Draw ont les leurs.
+  const toolsOn = !!helper && document.body.classList.contains('ready') && !drawing && !$('full-ui').checked;
+  if (toolsOn !== document.body.classList.contains('tools-on')) {
+    document.body.classList.toggle('tools-on', toolsOn);
+    refit();
+  }
   $('btn-draw').hidden = !(helper && docKind === 'writer' && shapeSelected && !drawing);
   $('draw-tools').hidden = !drawing;
   document.body.classList.toggle('drawing', drawing);
-  $('btn-save').textContent = pending?.source === 'drive' ? 'Enregistrer dans Drive'
+  $('btn-save').querySelector('.label').textContent = pending?.source === 'drive' ? 'Enregistrer dans Drive'
     : pending?.handle ? 'Enregistrer' : 'Télécharger';
 }
 
@@ -78,6 +85,7 @@ function onThreadMessage(e, onReady) {
   if (d.event === 'ready') onReady(d);
   else if (d.event === 'modified') { modified = d.value; updateState(); }
   else if (d.event === 'selection') { shapeSelected = d.shape; updateState(); }
+  else if (d.event === 'state') toolState(d);
   else if (d.id && waiting.has(d.id)) {
     const { resolve, reject } = waiting.get(d.id);
     waiting.delete(d.id);
@@ -251,45 +259,181 @@ async function openDocument(zHM) {
   window.FS.writeFile(docPath, new Uint8Array(pending.data));
   docKind = (await call('load', { path: docPath })).kind;
   await call('ui', { full: $('full-ui').checked });
+  await buildTools();
   document.body.classList.add('ready');
-  // Fait correspondre la fenêtre de LibreOffice à la taille de la zone d'affichage.
-  window.dispatchEvent(new Event('resize'));
-  setTimeout(() => window.dispatchEvent(new Event('resize')), 500);
-  $('qtcanvas').focus();
   fontsChanged = false;
   updateState();
+  refit();
 }
 
 const readDoc = () => window.FS.readFile(savePath).slice().buffer;
 
-// ---------- Interface épurée / complète, annulation, zoom ----------
+// ---------- Interface épurée / complète ----------
+
+// Fait correspondre la fenêtre de LibreOffice à la taille de la zone d'affichage.
+function refit() {
+  window.dispatchEvent(new Event('resize'));
+  setTimeout(() => window.dispatchEvent(new Event('resize')), 500);
+  $('qtcanvas').focus();
+}
+
+// Icône + libellé pour les boutons de la barre du haut.
+for (const el of document.querySelectorAll('[data-icon]')) {
+  const label = el.textContent.trim();
+  el.innerHTML = ICONS[el.dataset.icon] + (label ? '<span class="label"></span>' : '');
+  if (label) el.querySelector('.label').textContent = label;
+}
 
 $('full-ui').checked = localStorage.getItem('officeFullUi') === '1';
 $('full-ui').addEventListener('change', async () => {
   localStorage.setItem('officeFullUi', $('full-ui').checked ? '1' : '0');
-  try {
-    await call('ui', { full: $('full-ui').checked });
-    window.dispatchEvent(new Event('resize'));
-  } catch (e) { fail(e); }
-  $('qtcanvas').focus();
+  try { await call('ui', { full: $('full-ui').checked }); } catch (e) { fail(e); }
+  updateState();
+  refit();
 });
 
-for (const button of document.querySelectorAll('#edit-tools button')) {
-  // pointerdown + preventDefault : le document garde le curseur de saisie.
-  button.addEventListener('pointerdown', (ev) => ev.preventDefault());
-  button.addEventListener('click', () => {
-    call('dispatch', { command: button.dataset.command }).catch(fail);
-    $('qtcanvas').focus();
-  });
+// ---------- Barre d'outils de l'interface épurée ----------
+
+// Chaque outil envoie une commande LibreOffice (« .uno:… »).
+const TOOL_GROUPS = [
+  { tools: [
+    { command: 'Undo', icon: 'undo', title: 'Annuler' },
+    { command: 'Redo', icon: 'redo', title: 'Rétablir' },
+  ] },
+  { writer: true, tools: [
+    { command: 'Bold', icon: 'bold', title: 'Gras' },
+    { command: 'Italic', icon: 'italic', title: 'Italique' },
+    { command: 'Underline', icon: 'underline', title: 'Souligné' },
+    { command: 'Grow', icon: 'grow', title: 'Agrandir le texte' },
+    { command: 'Shrink', icon: 'shrink', title: 'Réduire le texte' },
+    { popover: 'colors', icon: 'color', title: 'Couleur du texte' },
+  ] },
+  { writer: true, tools: [
+    { command: 'LeftPara', icon: 'left', title: 'Aligner à gauche' },
+    { command: 'CenterPara', icon: 'center', title: 'Centrer' },
+    { command: 'RightPara', icon: 'right', title: 'Aligner à droite' },
+    { command: 'JustifyPara', icon: 'justify', title: 'Justifier' },
+    { command: 'DefaultBullet', icon: 'bullets', title: 'Liste à puces' },
+    { command: 'DefaultNumbering', icon: 'numbers', title: 'Liste numérotée' },
+  ] },
+  { writer: true, tools: [
+    { popover: 'table', icon: 'table', title: 'Insérer un tableau' },
+    { command: 'InsertRowsAfter', icon: 'rowAdd', title: 'Ajouter une ligne en dessous' },
+    { command: 'InsertColumnsAfter', icon: 'colAdd', title: 'Ajouter une colonne à droite' },
+    { command: 'DeleteRows', icon: 'rowDelete', title: 'Supprimer la ligne' },
+    { command: 'DeleteColumns', icon: 'colDelete', title: 'Supprimer la colonne' },
+    { command: 'MergeCells', icon: 'merge', title: 'Fusionner les cellules sélectionnées' },
+  ] },
+  { writer: true, tools: [
+    { command: 'Line', icon: 'line', title: 'Tracer une ligne' },
+    { command: 'Rect', icon: 'rect', title: 'Tracer un rectangle' },
+    { command: 'Ellipse', icon: 'ellipse', title: 'Tracer une ellipse' },
+    { command: 'DrawText', icon: 'textbox', title: 'Zone de texte' },
+    { command: 'InsertPagebreak', icon: 'pagebreak', title: 'Saut de page' },
+  ] },
+  { tools: [
+    { command: 'ZoomMinus', icon: 'zoomOut', title: "Réduire l'affichage" },
+    { command: 'ZoomPlus', icon: 'zoomIn', title: "Agrandir l'affichage" },
+    { command: 'ZoomPageWidth', icon: 'fitWidth', title: 'Ajuster à la largeur de la page', writer: true },
+  ] },
+];
+
+const COLORS = ['#000000', '#555555', '#c9211e', '#e8590c', '#f2a900', '#2a9d3f', '#1a6b4f', '#1c7ed6', '#2a3f9d', '#7b2d8e', '#c2255c', '#ffffff'];
+const toolButtons = new Map();
+
+const run = (command, args) => { call('dispatch', { command, args }).catch(fail); $('qtcanvas').focus(); };
+
+async function buildTools() {
+  const bar = $('tools');
+  bar.replaceChildren();
+  toolButtons.clear();
+  for (const group of TOOL_GROUPS) {
+    if (group.writer && docKind !== 'writer') continue;
+    if (bar.children.length) bar.append(Object.assign(document.createElement('span'), { className: 'sep' }));
+    for (const tool of group.tools) {
+      if (tool.writer && docKind !== 'writer') continue;
+      const button = document.createElement('button');
+      button.innerHTML = ICONS[tool.icon];
+      button.title = tool.title;
+      button.setAttribute('aria-label', tool.title);
+      // pointerdown + preventDefault : le document garde le curseur et la sélection.
+      button.addEventListener('pointerdown', (ev) => ev.preventDefault());
+      if (tool.command) {
+        button.addEventListener('click', () => run(tool.command));
+        toolButtons.set(tool.command, button);
+      } else button.addEventListener('click', () => openPopover(tool.popover, button));
+      bar.append(button);
+    }
+  }
+  // LibreOffice nous dira quels outils sont actifs (gras…) ou indisponibles (ligne hors tableau…).
+  const { unknown } = await call('watch', { commands: [...toolButtons.keys()] });
+  for (const command of unknown) toolButtons.get(command).hidden = true;
 }
 
-// ---------- Dessins : édition dans Draw, puis retour dans le document ----------
+function toolState({ command, enabled, on }) {
+  const button = toolButtons.get(command);
+  if (!button) return;
+  button.disabled = !enabled;
+  button.classList.toggle('on', on);
+  button.setAttribute('aria-pressed', String(on));
+}
 
-const refit = () => {
-  window.dispatchEvent(new Event('resize'));
-  setTimeout(() => window.dispatchEvent(new Event('resize')), 500);
-  $('qtcanvas').focus();
-};
+function openPopover(kind, anchor) {
+  const pop = $('popover');
+  if (!pop.hidden && pop.dataset.kind === kind) return closePopover();
+  pop.dataset.kind = kind;
+  pop.replaceChildren();
+  const title = Object.assign(document.createElement('p'), { className: 'title' });
+  pop.append(title);
+  if (kind === 'colors') {
+    title.textContent = 'Couleur du texte';
+    const grid = Object.assign(document.createElement('div'), { className: 'colors' });
+    for (const color of COLORS) {
+      const b = document.createElement('button');
+      b.style.background = color;
+      b.title = color;
+      b.addEventListener('pointerdown', (ev) => ev.preventDefault());
+      b.addEventListener('click', () => {
+        $('tools').style.setProperty('--swatch', color);
+        run('Color', { Color: parseInt(color.slice(1), 16) });
+        closePopover();
+      });
+      grid.append(b);
+    }
+    pop.append(grid);
+  } else {
+    const SIZE = 8;
+    title.textContent = 'Tableau';
+    const grid = Object.assign(document.createElement('div'), { className: 'grid' });
+    const cells = [];
+    const show = (rows, cols) => {
+      title.textContent = rows ? `Tableau ${cols} × ${rows}` : 'Tableau';
+      cells.forEach((cell, k) => cell.classList.toggle('in', Math.floor(k / SIZE) < rows && k % SIZE < cols));
+    };
+    for (let k = 0; k < SIZE * SIZE; k++) {
+      const cell = document.createElement('i');
+      const rows = Math.floor(k / SIZE) + 1, cols = (k % SIZE) + 1;
+      cell.addEventListener('pointerenter', () => show(rows, cols));
+      cell.addEventListener('pointerdown', (ev) => ev.preventDefault());
+      cell.addEventListener('click', () => { run('InsertTable', { Columns: cols, Rows: rows }); closePopover(); });
+      cells.push(cell);
+      grid.append(cell);
+    }
+    grid.addEventListener('pointerleave', () => show(0, 0));
+    pop.append(grid);
+  }
+  pop.hidden = false;
+  const box = anchor.getBoundingClientRect();
+  pop.style.top = box.bottom + 6 + 'px';
+  pop.style.left = Math.max(8, Math.min(box.left, window.innerWidth - pop.offsetWidth - 8)) + 'px';
+}
+
+function closePopover() { $('popover').hidden = true; }
+document.addEventListener('pointerdown', (ev) => {
+  if (!$('popover').hidden && !ev.target.closest('#popover, #tools')) closePopover();
+}, true);
+
+// ---------- Dessins : édition dans Draw, puis retour dans le document ----------
 
 // Ces boutons ne prennent pas le focus : LibreOffice doit rester la zone active.
 for (const id of ['btn-draw', 'btn-draw-done', 'btn-draw-cancel']) $(id).addEventListener('pointerdown', (ev) => ev.preventDefault());
@@ -302,7 +446,8 @@ $('btn-draw').addEventListener('click', () => withBusy(async () => {
 
 async function finishDrawing(keep) {
   $('qtcanvas').focus();
-  const { replaced } = await call('drawFinish', { keep });
+  const { replaced, reason } = await call('drawFinish', { keep });
+  if (keep && !replaced) console.warn('Retour du dessin impossible :', reason);
   drawing = false;
   shapeSelected = !!replaced;
   refit();

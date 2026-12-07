@@ -39,6 +39,7 @@ function kind() {
 
 const FILTERS = { odt: 'writer8', ott: 'writer8_template', odg: 'draw8', otg: 'draw8_template', odp: 'impress8', otp: 'impress8_template', ods: 'calc8' };
 
+const watchers = [];     // écouteurs d'état, gardés en vie
 let drawModel = null;    // document Draw temporaire, pendant l'édition d'un dessin
 let edit = null;         // dessin d'origine et son placement dans le document
 
@@ -56,6 +57,58 @@ function selectedShapes(model) {
     const shapes = selection?.queryInterface(zetajs.type.interface(css.drawing.XShapes));
     return shapes && shapes.getCount() > 0 ? shapes : null;
   } catch { return null; }
+}
+
+// Les dessins voyagent entre Writer et Draw sous forme de fichier ODF « à plat », sans passer
+// par le presse-papiers : dans un navigateur, celui-ci est asynchrone et soumis à autorisation.
+const FLAT_DRAW = 'OpenDocument Drawing Flat XML';
+const isDrawingFlavor = (flavor) => flavor.MimeType.startsWith('application/x-openoffice-drawing');
+const plain = (value) => (value && value.val !== undefined ? value.val : value);
+const filterArgs = (name) => [new css.beans.PropertyValue({ Name: 'FilterName', Value: name })];
+
+/** Ouvre dans Draw le dessin sélectionné dans Writer. Rend le modèle Draw et le format d'échange. */
+function openInDraw(controller) {
+  const transferable = controller.getTransferable();
+  const flavors = Array.from(transferable.getTransferDataFlavors());
+  const flavor = flavors.find(isDrawingFlavor);
+  if (!flavor) throw new Error('format de dessin absent : ' + flavors.map((f) => f.MimeType.slice(0, 40)).join(' ; '));
+  const bytes = plain(transferable.getTransferData(flavor));
+  const file = css.io.TempFile.create(context);
+  const output = file.getOutputStream();
+  output.writeBytes(bytes);
+  output.closeOutput();
+  const model = desktop.loadComponentFromURL(file.Uri, '_blank', 0, filterArgs(FLAT_DRAW));
+  if (!model) throw new Error('Draw n\'a pas pu lire le dessin');
+  return { model, flavor };
+}
+
+const toText = (bytes) => new TextDecoder().decode(Uint8Array.from(bytes, (b) => b & 255));
+const toBytes = (text) => Array.from(new TextEncoder().encode(text), (b) => (b > 127 ? b - 256 : b));
+
+/** Réduit un fichier Draw « à plat » au format d'échange de dessin attendu par Writer :
+ *  styles et formes seulement, sans métadonnées, réglages ni pages maîtresses. */
+function drawingOnly(xml) {
+  for (const part of ['meta', 'settings', 'scripts', 'master-styles']) {
+    xml = xml.replace(new RegExp(`<office:${part}[\\s>][\\s\\S]*?</office:${part}>|<office:${part}/>`), '');
+  }
+  return xml.replace(/<draw:page\s[^>]*>/, '<draw:page>');
+}
+
+/** Insère dans Writer le contenu du document Draw. */
+function insertFromDraw(model, flavor, controller) {
+  const file = css.io.TempFile.create(context);
+  model.storeToURL(file.Uri, filterArgs(FLAT_DRAW));
+  const access = css.ucb.SimpleFileAccess.create(context);
+  const input = access.openFileRead(file.Uri);
+  const out = {};
+  input.readBytes(out, access.getSize(file.Uri));
+  input.closeInput();
+  const data = new zetajs.Any(zetajs.type.sequence(zetajs.type.byte), toBytes(drawingOnly(toText(out.val))));
+  controller.insertTransferable(zetajs.unoObject([css.datatransfer.XTransferable], {
+    getTransferData() { return data; },
+    getTransferDataFlavors() { return [flavor]; },
+    isDataFlavorSupported(asked) { return isDrawingFlavor(asked); },
+  }));
 }
 
 const sameObject = (a, b) => { try { return zetajs.sameUnoObject(a, b); } catch { return false; } };
@@ -95,6 +148,17 @@ const handlers = {
     return { kind: kind() };
   },
 
+  /** Pour les tests : sélectionne le dessin de rang donné dans le document. */
+  selectShape({ index }) {
+    const page = xModel.getDrawPage();
+    if (index >= page.getCount()) return { count: page.getCount() };
+    const shape = page.getByIndex(index);
+    xModel.getCurrentController().select(shape);
+    let name = '';
+    try { name = shape.getPropertyValue('Name'); } catch { /* sans nom */ }
+    return { count: page.getCount(), type: shape.getShapeType(), name, selected: !!selectedShapes(xModel) };
+  },
+
   /** Ouvre le dessin sélectionné dans Draw, sur une page à sa taille. */
   drawStart() {
     const controller = xModel.getCurrentController();
@@ -106,12 +170,20 @@ const handlers = {
     for (const name of PLACEMENT) { try { props[name] = shape.getPropertyValue(name); } catch { /* propriété absente */ } }
     let anchor = null;
     try { anchor = shape.getAnchor(); } catch { /* ancré à la page */ }
-    run(controller, 'Copy');
-
-    drawModel = desktop.loadComponentFromURL('private:factory/sdraw', '_blank', 0, []);
+    let flavor = null, via = 'fichier';
+    try {
+      controller.select(shape); // la vue doit bien porter le dessin, pas un curseur de texte
+      ({ model: drawModel, flavor } = openInDraw(controller));
+    } catch (e) {
+      // Repli : copier-coller par le presse-papiers.
+      console.warn('Ouverture directe du dessin impossible :', e);
+      via = 'presse-papiers';
+      drawModel = desktop.loadComponentFromURL('private:factory/sdraw', '_blank', 0, []);
+      run(controller, 'Copy');
+      run(drawModel.getCurrentController(), 'Paste');
+    }
     const drawController = drawModel.getCurrentController();
     drawController.getFrame().getContainerWindow().FullScreen = true;
-    run(drawController, 'Paste');
     const page = drawModel.getDrawPages().getByIndex(0);
     if (page.getCount() === 0) {
       closeDraw();
@@ -125,39 +197,74 @@ const handlers = {
     page.setPropertyValue('Height', size.Height + 2 * margin);
     pasted.setPosition(new css.awt.Point({ X: margin, Y: margin }));
     run(drawController, 'ZoomPage');
-    edit = { shape, props, anchor };
-    return { count: page.getCount() };
+    let name = '', zOrder = null;
+    try { name = shape.getPropertyValue('Name'); } catch { /* sans nom */ }
+    try { zOrder = shape.getPropertyValue('ZOrder'); } catch { /* sans ordre */ }
+    const drawSize = pasted.getSize();
+    edit = { flavor, shape, props, anchor, name, zOrder, size: shape.getSize(), drawSize: [drawSize.Width, drawSize.Height] };
+    return { count: page.getCount(), via };
   },
 
   /** Referme Draw ; avec keep, le dessin modifié remplace l'original dans le document. */
   drawFinish({ keep }) {
     if (!drawModel) return {};
     const controller = xModel.getCurrentController();
-    let replaced = false;
+    let replaced = false, sizes = null, reason = '';
     if (keep) {
       const drawController = drawModel.getCurrentController();
+      // Si l'on est encore « entré » dans un groupe, on en sort : c'est tout le dessin qui revient.
+      for (let depth = 0; depth < 6; depth++) run(drawController, 'LeaveGroup');
       run(drawController, 'SelectAll');
       let shapes = selectedShapes(drawModel);
       if (shapes && shapes.getCount() > 1) { run(drawController, 'FormatGroup'); shapes = selectedShapes(drawModel); }
+      // Dessin non redimensionné dans Draw : on lui rendra sa taille exacte d'origine
+      // (le copier-coller l'arrondit au centième de millimètre, ce qui peut décaler le texte).
+      let sameSize = false;
+      if (!shapes) reason = 'vide:' + drawModel.getDrawPages().getByIndex(0).getCount();
+      if (shapes) { const z = shapes.getByIndex(0).getSize(); sameSize = z.Width === edit.drawSize[0] && z.Height === edit.drawSize[1]; }
       if (shapes) {
-        run(drawController, 'Copy');
-        // On colle d'abord le nouveau dessin ; l'original n'est retiré qu'une fois le collage réussi.
-        if (edit.anchor) { try { controller.select(edit.anchor.getStart()); } catch { /* ancre indisponible */ } }
-        run(controller, 'Paste');
-        const pasted = selectedShapes(xModel);
-        const shape = pasted && pasted.getByIndex(0);
-        if (shape && !sameObject(shape, edit.shape)) {
+        // On insère d'abord le nouveau dessin ; l'original n'est retiré qu'une fois l'insertion réussie.
+        // Le curseur doit être dans le texte (à l'ancre du dessin) : avec un dessin sélectionné, rien ne s'insère.
+        let placed = false;
+        if (edit.anchor) { try { placed = controller.select(edit.anchor.getStart()); } catch { /* ancre indisponible */ } }
+        if (!placed || selectedShapes(xModel)) { try { controller.select(xModel.getText().getStart()); } catch { /* pas de texte */ } }
+        const page = xModel.getDrawPage();
+        const known = [];
+        for (let i = 0; i < page.getCount(); i++) known.push(page.getByIndex(i));
+        let via = 'fichier';
+        try {
+          if (!edit.flavor) throw new Error('format inconnu');
+          insertFromDraw(drawModel, edit.flavor, controller);
+        } catch (e) {
+          console.warn('drawFinish: retour direct impossible : ' + (e && e.message || e));
+          via = 'presse-papiers';
+          run(drawController, 'Copy');
+          run(controller, 'Paste');
+        }
+        // Le nouveau dessin est celui que la page ne contenait pas avant l'insertion.
+        let shape = null;
+        for (let i = page.getCount() - 1; i >= 0 && !shape; i--) {
+          const candidate = page.getByIndex(i);
+          if (!known.some((k) => sameObject(k, candidate))) shape = candidate;
+        }
+        reason = via + ':' + known.length + '>' + page.getCount() + (selectedShapes(xModel) ? ' dessin sélectionné' : '') + (placed ? '' : ' sans ancre');
+        if (shape) {
           for (const name of PLACEMENT) {
             if (!(name in edit.props)) continue;
             try { shape.setPropertyValue(name, edit.props[name]); } catch { /* non modifiable */ }
           }
+          if (sameSize) { try { shape.setSize(edit.size); } catch { /* taille non modifiable */ } }
+          if (edit.name) { try { shape.setPropertyValue('Name', edit.name); } catch { /* nom refusé */ } }
+          const now = shape.getSize();
+          sizes = { before: [edit.size.Width, edit.size.Height], after: [now.Width, now.Height] };
           xModel.getDrawPage().remove(edit.shape);
+          if (edit.zOrder !== null) { try { shape.setPropertyValue('ZOrder', edit.zOrder); } catch { /* ordre non modifiable */ } }
           replaced = true;
         }
       }
     }
     closeDraw();
-    return { replaced };
+    return { replaced, sizes, reason };
   },
   /** Interface épurée (document seul) ou interface LibreOffice complète. */
   ui({ full }) {
@@ -172,8 +279,31 @@ const handlers = {
     return done;
   },
   /** Exécute une commande LibreOffice (« Undo », « ZoomPlus »…). */
-  dispatch({ command }) {
-    return { done: run((drawModel || xModel).getCurrentController(), command) };
+  dispatch({ command, args }) {
+    const params = Object.entries(args || {}).map(([Name, value]) => new css.beans.PropertyValue({
+      Name, Value: Number.isInteger(value) ? new zetajs.Any(zetajs.type.long, value) : value,
+    }));
+    return { done: run((drawModel || xModel).getCurrentController(), command, params) };
+  },
+  /** Suit l'état de commandes (active ? disponible ?) pour refléter la mise en forme du texte. */
+  watch({ commands }) {
+    const controller = xModel.getCurrentController();
+    const unknown = [];
+    for (const command of commands) {
+      const url = zHT.transformUrl(command);
+      const dispatcher = zHT.queryDispatch(controller, url);
+      if (!dispatcher) { unknown.push(command); continue; }
+      const listener = zetajs.unoObject([css.frame.XStatusListener], {
+        disposing() {},
+        statusChanged(state) {
+          const value = zetajs.fromAny(state.State);
+          thrPort.postMessage({ event: 'state', command, enabled: !!state.IsEnabled, on: value === true });
+        },
+      });
+      watchers.push(listener);
+      dispatcher.addStatusListener(listener, url);
+    }
+    return { unknown };
   },
   /** Écrit l'état actuel du document dans un fichier, au format d'origine. */
   save({ path }) {

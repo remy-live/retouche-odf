@@ -71,15 +71,15 @@ await page.screenshot({ path: path.join(out, 'editeur.png') });
 console.log('  capture :', path.join(out, 'editeur.png'));
 
 // Interface épurée par défaut, interface LibreOffice complète sur demande, annulation.
-await page.check('#full-ui');
+await page.click('label.switch');
 await page.waitForTimeout(2500);
 await page.screenshot({ path: path.join(out, 'interface-complete.png') });
-await page.uncheck('#full-ui');
+await page.click('label.switch');
 await page.waitForTimeout(2500);
 await page.mouse.click(700, 500);
 await page.keyboard.type('ZZZ', { delay: 30 });
 await page.waitForFunction(() => window.retoucheOffice.modified, null, { timeout: 15000 }).catch(() => {});
-for (let i = 0; i < 3; i++) await page.click('#btn-undo');
+for (let i = 0; i < 3; i++) await page.click('#tools button[title="Annuler"]');
 await page.waitForTimeout(1000);
 
 // Export PDF.
@@ -103,6 +103,35 @@ for a in sorted(glob.glob(sys.argv[1] + '/a-*.png')):
 print(round(worst, 2))`;
   const worst = Number(execFileSync('python3', ['-c', py, out]).toString());
   check(worst < 5, 'écart maximal avec la référence sur une page : ' + worst + ' % des pixels');
+}
+
+// Barre d'outils : le gras suit l'état du texte, les outils de tableau ne s'activent que dans un tableau.
+if (await page.evaluate(() => document.querySelector('#tools button[title="Gras"]') !== null)) {
+  const tool = (title) => page.locator(`#tools button[title="${title}"]`);
+  // Clique dans le texte : si le clic tombe sur un dessin, on essaie ailleurs.
+  for (const [x, y] of [[700, 500], [300, 272], [900, 300], [300, 700]]) {
+    await page.mouse.click(x, y);
+    await page.waitForTimeout(500);
+    if (!await page.evaluate(() => window.retoucheOffice.shapeSelected)) break;
+    await page.keyboard.press('Escape');
+  }
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('gras', { delay: 30 });
+  await page.keyboard.press('Shift+Home');   // sélectionne la ligne qu'on vient de taper
+  await page.waitForTimeout(500);
+  const boldBefore = await tool('Gras').evaluate((b) => b.classList.contains('on'));
+  await tool('Gras').click();
+  await page.waitForFunction((was) => document.querySelector('#tools button[title="Gras"]').classList.contains('on') !== was, boldBefore, { timeout: 5000 }).catch(() => {});
+  check(await tool('Gras').evaluate((b) => b.classList.contains('on')) !== boldBefore, 'le bouton Gras reflète la mise en forme');
+  // Annule le gras, puis le mot tapé.
+  for (let i = 0; i < 2; i++) { if (await tool('Annuler').isEnabled()) await tool('Annuler').click(); await page.waitForTimeout(300); }
+  await page.keyboard.press('Control+End');
+  await tool('Insérer un tableau').click();
+  await page.click('#popover .grid i:nth-child(11)');   // 3 colonnes × 2 lignes
+  await page.waitForFunction(() => !document.querySelector('#tools button[title="Ajouter une ligne en dessous"]').disabled, null, { timeout: 5000 }).catch(() => {});
+  check(await tool('Ajouter une ligne en dessous').isEnabled(), "après insertion d'un tableau, les outils de tableau sont actifs");
+  await tool('Annuler').click();
+  await page.waitForTimeout(800);
 }
 
 // Saisie de texte puis enregistrement.

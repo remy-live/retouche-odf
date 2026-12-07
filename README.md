@@ -9,12 +9,16 @@ Deux façons d'ouvrir un document :
   WebAssembly ([ZetaOffice](https://zetaoffice.net)), tourne dans la page. Le
   rendu est celui de LibreOffice, et tout est modifiable : texte, tableaux,
   styles, formes et dessins (cliquer sur une forme fait apparaître les outils
-  de dessin). Par défaut l'affichage est épuré (le document seul, avec
-  annuler/rétablir et zoom) ; la case « Interface complète » fait apparaître
-  les menus et barres d'outils de LibreOffice. Export PDF intégré.
+  de dessin). Par défaut l'affichage est épuré : le document et une seule
+  barre d'outils (annuler/rétablir, gras, italique, souligné, taille et
+  couleur du texte, alignements et justification, listes, tableaux — insertion,
+  lignes, colonnes, fusion —, formes simples, saut de page, zoom) ;
+  l'interrupteur « Interface complète » fait apparaître les menus et barres
+  d'outils de LibreOffice. Export PDF intégré.
   **Dessins** : un clic sur un dessin fait apparaître « Modifier le dessin »,
   qui l'ouvre dans Draw sur une page à sa taille ; « Terminer le dessin » le
-  remet à sa place dans le document, « Abandonner » ne change rien. Prévu pour un ordinateur ; environ 50 Mo sont
+  remet à sa place dans le document, « Abandonner » ne change rien. Le dessin
+  voyage entre Writer et Draw sans passer par le presse-papiers du navigateur. Prévu pour un ordinateur ; environ 50 Mo sont
   téléchargés à la première ouverture, puis gardés en cache.
 - **Correction rapide** (`index.html`) — très léger, pensé pour le téléphone :
   le texte s'affiche paragraphe par paragraphe, on corrige une coquille, et

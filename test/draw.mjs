@@ -73,19 +73,39 @@ await page.waitForFunction(() => !window.retoucheOffice.drawing);
 await page.waitForTimeout(1500);
 check(diff(before, await exportPdf('allerretour')) === 'None', 'un aller-retour sans modification redonne une page identique');
 
+// 2 bis. Terminer en étant encore « entré » dans le groupe : tout le dessin doit revenir.
+await clickDrawing();
+await page.click('#btn-draw');
+await page.waitForFunction(() => window.retoucheOffice.drawing);
+await page.waitForTimeout(2000);
+await page.mouse.click(620, 480);
+await page.waitForTimeout(400);
+await page.keyboard.press('F3');
+await page.waitForTimeout(400);
+await page.click('#btn-draw-done');
+await page.waitForFunction(() => !window.retoucheOffice.drawing);
+await page.waitForTimeout(1500);
+check(diff(before, await exportPdf('dansgroupe')) === 'None', 'terminer depuis l’intérieur d’un groupe renvoie le dessin entier, identique');
+
 // 3. Ouvrir dans Draw, supprimer un élément du groupe, terminer : la modification est dans le document.
 await clickDrawing();
 await page.click('#btn-draw');
 await page.waitForFunction(() => window.retoucheOffice.drawing);
 await page.waitForTimeout(2000);
 await page.mouse.click(620, 480);      // sélectionne le groupe dans Draw
+await page.waitForTimeout(400);
 await page.keyboard.press('F3');       // entre dans le groupe
+await page.waitForTimeout(400);
 await page.keyboard.press('Tab');      // sélectionne un de ses éléments
+await page.waitForTimeout(400);
 await page.keyboard.press('Delete');
 await page.waitForTimeout(500);
+await page.screenshot({ path: path.join(out, 'draw-modifie.png') });
 await page.click('#btn-draw-done');
 await page.waitForFunction(() => !window.retoucheOffice.drawing);
 await page.waitForTimeout(1500);
+check(!await page.evaluate(() => document.getElementById('toast').classList.contains('error') && !document.getElementById('toast').hidden), 'aucun message d’erreur au retour du dessin : ' + await page.textContent('#toast'));
+await page.screenshot({ path: path.join(out, 'retour.png') });
 const changed = diff(before, await exportPdf('modifie'));
 check(changed !== 'None', 'la modification faite dans Draw apparaît dans le document (zone ' + changed + ')');
 check(await page.evaluate(() => window.retoucheOffice.modified), 'le document est marqué comme modifié');

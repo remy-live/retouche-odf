@@ -13,26 +13,24 @@
 <body class="office">
 
 <header id="bar">
-  <button id="btn-back" title="Revenir à l'accueil" aria-label="Revenir à l'accueil">←</button>
+  <button id="btn-back" class="icon" title="Revenir à l'accueil" aria-label="Revenir à l'accueil" data-icon="back"></button>
   <strong id="doc-name"></strong>
   <span id="doc-state" class="muted"></span>
-  <button id="btn-draw" class="accent" hidden title="Ouvrir le dessin sélectionné dans Draw">✎ Modifier le dessin</button>
+  <button id="btn-draw" class="accent" hidden title="Ouvrir le dessin sélectionné dans Draw" data-icon="pencil">Modifier le dessin</button>
   <span id="draw-tools" hidden>
     <span class="muted">Dessin ouvert dans Draw</span>
-    <button id="btn-draw-cancel">Abandonner</button>
-    <button id="btn-draw-done" class="primary">Terminer le dessin</button>
+    <button id="btn-draw-cancel" data-icon="close">Abandonner</button>
+    <button id="btn-draw-done" class="primary" data-icon="check">Terminer le dessin</button>
   </span>
-  <span class="group" id="edit-tools">
-    <button id="btn-undo" data-command="Undo" title="Annuler" aria-label="Annuler" disabled>↶</button>
-    <button id="btn-redo" data-command="Redo" title="Rétablir" aria-label="Rétablir" disabled>↷</button>
-    <button id="btn-zoom-out" data-command="ZoomMinus" title="Réduire l'affichage" aria-label="Réduire l'affichage" disabled>−</button>
-    <button id="btn-zoom-in" data-command="ZoomPlus" title="Agrandir l'affichage" aria-label="Agrandir l'affichage" disabled>+</button>
-  </span>
-  <label class="toggle" title="Afficher les menus et barres d'outils de LibreOffice"><input id="full-ui" type="checkbox" disabled> Interface complète</label>
-  <button id="btn-fonts">Polices</button>
-  <button id="btn-pdf" disabled>Exporter en PDF</button>
-  <button id="btn-save" class="primary" disabled>Enregistrer</button>
+  <label class="switch" title="Afficher les menus et barres d'outils de LibreOffice"><input id="full-ui" type="checkbox" disabled><span class="track"></span> Interface complète</label>
+  <button id="btn-fonts" data-icon="fonts">Polices</button>
+  <button id="btn-pdf" data-icon="pdf" disabled>PDF</button>
+  <button id="btn-save" class="primary" data-icon="save" disabled>Enregistrer</button>
 </header>
+
+<!-- Barre d'outils de l'interface épurée (construite par office.js) -->
+<div id="tools" role="toolbar" aria-label="Mise en forme"></div>
+<div id="popover" hidden></div>
 
 <!-- Écran d'attente / de préparation -->
 <section id="splash">
