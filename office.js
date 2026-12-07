@@ -23,6 +23,9 @@ let docPath = null;      // son emplacement dans le système de fichiers de Libr
 let savePath = null;     // fichier dans lequel LibreOffice écrit à chaque enregistrement
 let helper = null;       // ZetaHelperMain une fois LibreOffice lancé
 let modified = false;
+let docKind = '';             // writer, draw, impress ou calc
+let shapeSelected = false;  // un dessin est sélectionné dans le document
+let drawing = false;        // un dessin est en cours d'édition dans Draw
 let busy = false;
 let fontsChanged = false;
 let docFonts = [];
@@ -51,6 +54,9 @@ function updateState() {
   $('btn-save').disabled = !helper || busy;
   $('btn-pdf').disabled = !helper || busy;
   for (const el of document.querySelectorAll('#edit-tools button, #full-ui')) el.disabled = !helper;
+  $('btn-draw').hidden = !(helper && docKind === 'writer' && shapeSelected && !drawing);
+  $('draw-tools').hidden = !drawing;
+  document.body.classList.toggle('drawing', drawing);
   $('btn-save').textContent = pending?.source === 'drive' ? 'Enregistrer dans Drive'
     : pending?.handle ? 'Enregistrer' : 'Télécharger';
 }
@@ -71,6 +77,7 @@ function onThreadMessage(e, onReady) {
   const d = e.data;
   if (d.event === 'ready') onReady(d);
   else if (d.event === 'modified') { modified = d.value; updateState(); }
+  else if (d.event === 'selection') { shapeSelected = d.shape; updateState(); }
   else if (d.id && waiting.has(d.id)) {
     const { resolve, reject } = waiting.get(d.id);
     waiting.delete(d.id);
@@ -242,7 +249,7 @@ async function openDocument(zHM) {
   docPath = '/tmp/document.' + ext;
   savePath = '/tmp/enregistre.' + ext;
   window.FS.writeFile(docPath, new Uint8Array(pending.data));
-  await call('load', { path: docPath });
+  docKind = (await call('load', { path: docPath })).kind;
   await call('ui', { full: $('full-ui').checked });
   document.body.classList.add('ready');
   // Fait correspondre la fenêtre de LibreOffice à la taille de la zone d'affichage.
@@ -275,6 +282,34 @@ for (const button of document.querySelectorAll('#edit-tools button')) {
     $('qtcanvas').focus();
   });
 }
+
+// ---------- Dessins : édition dans Draw, puis retour dans le document ----------
+
+const refit = () => {
+  window.dispatchEvent(new Event('resize'));
+  setTimeout(() => window.dispatchEvent(new Event('resize')), 500);
+  $('qtcanvas').focus();
+};
+
+// Ces boutons ne prennent pas le focus : LibreOffice doit rester la zone active.
+for (const id of ['btn-draw', 'btn-draw-done', 'btn-draw-cancel']) $(id).addEventListener('pointerdown', (ev) => ev.preventDefault());
+
+$('btn-draw').addEventListener('click', () => withBusy(async () => {
+  await call('drawStart');
+  drawing = true;
+  refit();
+}));
+
+async function finishDrawing(keep) {
+  $('qtcanvas').focus();
+  const { replaced } = await call('drawFinish', { keep });
+  drawing = false;
+  shapeSelected = !!replaced;
+  refit();
+  if (keep && !replaced) toast("Le dessin modifié n'a pas pu être replacé : l'original a été conservé.", true);
+}
+$('btn-draw-done').addEventListener('click', () => withBusy(() => finishDrawing(true)));
+$('btn-draw-cancel').addEventListener('click', () => withBusy(() => finishDrawing(false)));
 
 // ---------- Enregistrement et export ----------
 
@@ -342,6 +377,6 @@ $('btn-back').addEventListener('click', () => {
 window.addEventListener('beforeunload', (ev) => { if (modified) ev.preventDefault(); });
 
 // Accès direct pour les tests automatisés.
-window.retoucheOffice = { call, get modified() { return modified; }, get ready() { return document.body.classList.contains('ready'); } };
+window.retoucheOffice = { call, get shapeSelected() { return shapeSelected; }, get drawing() { return drawing; }, get modified() { return modified; }, get ready() { return document.body.classList.contains('ready'); } };
 
 prepare().catch(showFatal);

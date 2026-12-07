@@ -11,7 +11,10 @@ Deux façons d'ouvrir un document :
   styles, formes et dessins (cliquer sur une forme fait apparaître les outils
   de dessin). Par défaut l'affichage est épuré (le document seul, avec
   annuler/rétablir et zoom) ; la case « Interface complète » fait apparaître
-  les menus et barres d'outils de LibreOffice. Export PDF intégré. Prévu pour un ordinateur ; environ 50 Mo sont
+  les menus et barres d'outils de LibreOffice. Export PDF intégré.
+  **Dessins** : un clic sur un dessin fait apparaître « Modifier le dessin »,
+  qui l'ouvre dans Draw sur une page à sa taille ; « Terminer le dessin » le
+  remet à sa place dans le document, « Abandonner » ne change rien. Prévu pour un ordinateur ; environ 50 Mo sont
   téléchargés à la première ouverture, puis gardés en cache.
 - **Correction rapide** (`index.html`) — très léger, pensé pour le téléphone :
   le texte s'affiche paragraphe par paragraphe, on corrige une coquille, et
@@ -73,6 +76,8 @@ Nécessitent Playwright, LibreOffice et poppler (`pdftotext`, `pdftoppm`).
 - `node test/run.mjs` — correction rapide : corrige des coquilles dans de vrais
   fichiers LibreOffice, puis vérifie avec LibreOffice que le texte est corrigé
   et que le reste du fichier est identique à l'octet près.
+- `node test/draw.mjs` — dessins : ouverture dans Draw, abandon, aller-retour sans
+  modification (page identique), modification reportée dans le document.
 - `node test/office.mjs [document] [--font police.ttf] [--ref reference.pdf]` —
   éditeur complet : ouverture, export PDF, saisie, enregistrement ; avec
   `--ref`, compare l'export à un PDF de référence page par page.

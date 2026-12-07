@@ -16,6 +16,12 @@
   <button id="btn-back" title="Revenir à l'accueil" aria-label="Revenir à l'accueil">←</button>
   <strong id="doc-name"></strong>
   <span id="doc-state" class="muted"></span>
+  <button id="btn-draw" class="accent" hidden title="Ouvrir le dessin sélectionné dans Draw">✎ Modifier le dessin</button>
+  <span id="draw-tools" hidden>
+    <span class="muted">Dessin ouvert dans Draw</span>
+    <button id="btn-draw-cancel">Abandonner</button>
+    <button id="btn-draw-done" class="primary">Terminer le dessin</button>
+  </span>
   <span class="group" id="edit-tools">
     <button id="btn-undo" data-command="Undo" title="Annuler" aria-label="Annuler" disabled>↶</button>
     <button id="btn-redo" data-command="Redo" title="Rétablir" aria-label="Rétablir" disabled>↷</button>

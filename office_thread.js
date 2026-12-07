@@ -39,6 +39,33 @@ function kind() {
 
 const FILTERS = { odt: 'writer8', ott: 'writer8_template', odg: 'draw8', otg: 'draw8_template', odp: 'impress8', otp: 'impress8_template', ods: 'calc8' };
 
+let drawModel = null;    // document Draw temporaire, pendant l'édition d'un dessin
+let edit = null;         // dessin d'origine et son placement dans le document
+
+// Propriétés qui fixent la place d'un dessin dans un document texte.
+const PLACEMENT = [
+  'AnchorType', 'AnchorPageNo', 'HoriOrient', 'HoriOrientRelation', 'HoriOrientPosition',
+  'VertOrient', 'VertOrientRelation', 'VertOrientPosition',
+  'Surround', 'SurroundContour', 'Opaque', 'LeftMargin', 'RightMargin', 'TopMargin', 'BottomMargin',
+];
+
+/** Les formes sélectionnées dans un document, ou null si la sélection est du texte. */
+function selectedShapes(model) {
+  try {
+    const selection = zetajs.fromAny(model.getCurrentController().getSelection());
+    const shapes = selection?.queryInterface(zetajs.type.interface(css.drawing.XShapes));
+    return shapes && shapes.getCount() > 0 ? shapes : null;
+  } catch { return null; }
+}
+
+const sameObject = (a, b) => { try { return zetajs.sameUnoObject(a, b); } catch { return false; } };
+
+function closeDraw() {
+  try { drawModel.setModified(false); drawModel.close(true); } catch (e) { console.warn(e); }
+  drawModel = null;
+  edit = null;
+}
+
 /** Envoie une commande « .uno: » ; renvoie false si LibreOffice ne la propose pas ici. */
 function run(controller, command, params = []) {
   const url = zHT.transformUrl(command);
@@ -61,7 +88,76 @@ const handlers = {
       disposing() {},
       modified() { thrPort.postMessage({ event: 'modified', value: xModel.isModified() }); },
     }));
+    xModel.getCurrentController().addSelectionChangeListener(zetajs.unoObject([css.view.XSelectionChangeListener], {
+      disposing() {},
+      selectionChanged() { if (!drawModel) thrPort.postMessage({ event: 'selection', shape: !!selectedShapes(xModel) }); },
+    }));
     return { kind: kind() };
+  },
+
+  /** Ouvre le dessin sélectionné dans Draw, sur une page à sa taille. */
+  drawStart() {
+    const controller = xModel.getCurrentController();
+    let shapes = selectedShapes(xModel);
+    if (!shapes) throw new Error("Sélectionnez d'abord un dessin dans le document.");
+    if (shapes.getCount() > 1) { run(controller, 'FormatGroup'); shapes = selectedShapes(xModel); }
+    const shape = shapes.getByIndex(0);
+    const props = {};
+    for (const name of PLACEMENT) { try { props[name] = shape.getPropertyValue(name); } catch { /* propriété absente */ } }
+    let anchor = null;
+    try { anchor = shape.getAnchor(); } catch { /* ancré à la page */ }
+    run(controller, 'Copy');
+
+    drawModel = desktop.loadComponentFromURL('private:factory/sdraw', '_blank', 0, []);
+    const drawController = drawModel.getCurrentController();
+    drawController.getFrame().getContainerWindow().FullScreen = true;
+    run(drawController, 'Paste');
+    const page = drawModel.getDrawPages().getByIndex(0);
+    if (page.getCount() === 0) {
+      closeDraw();
+      throw new Error("Ce dessin n'a pas pu être transmis à Draw.");
+    }
+    // Page aux dimensions du dessin, avec une marge de travail de 2 cm.
+    const pasted = page.getByIndex(0);
+    const size = pasted.getSize(), margin = 2000;
+    for (const side of ['BorderLeft', 'BorderRight', 'BorderTop', 'BorderBottom']) page.setPropertyValue(side, 0);
+    page.setPropertyValue('Width', size.Width + 2 * margin);
+    page.setPropertyValue('Height', size.Height + 2 * margin);
+    pasted.setPosition(new css.awt.Point({ X: margin, Y: margin }));
+    run(drawController, 'ZoomPage');
+    edit = { shape, props, anchor };
+    return { count: page.getCount() };
+  },
+
+  /** Referme Draw ; avec keep, le dessin modifié remplace l'original dans le document. */
+  drawFinish({ keep }) {
+    if (!drawModel) return {};
+    const controller = xModel.getCurrentController();
+    let replaced = false;
+    if (keep) {
+      const drawController = drawModel.getCurrentController();
+      run(drawController, 'SelectAll');
+      let shapes = selectedShapes(drawModel);
+      if (shapes && shapes.getCount() > 1) { run(drawController, 'FormatGroup'); shapes = selectedShapes(drawModel); }
+      if (shapes) {
+        run(drawController, 'Copy');
+        // On colle d'abord le nouveau dessin ; l'original n'est retiré qu'une fois le collage réussi.
+        if (edit.anchor) { try { controller.select(edit.anchor.getStart()); } catch { /* ancre indisponible */ } }
+        run(controller, 'Paste');
+        const pasted = selectedShapes(xModel);
+        const shape = pasted && pasted.getByIndex(0);
+        if (shape && !sameObject(shape, edit.shape)) {
+          for (const name of PLACEMENT) {
+            if (!(name in edit.props)) continue;
+            try { shape.setPropertyValue(name, edit.props[name]); } catch { /* non modifiable */ }
+          }
+          xModel.getDrawPage().remove(edit.shape);
+          replaced = true;
+        }
+      }
+    }
+    closeDraw();
+    return { replaced };
   },
   /** Interface épurée (document seul) ou interface LibreOffice complète. */
   ui({ full }) {
@@ -77,7 +173,7 @@ const handlers = {
   },
   /** Exécute une commande LibreOffice (« Undo », « ZoomPlus »…). */
   dispatch({ command }) {
-    return { done: run(xModel.getCurrentController(), command) };
+    return { done: run((drawModel || xModel).getCurrentController(), command) };
   },
   /** Écrit l'état actuel du document dans un fichier, au format d'origine. */
   save({ path }) {

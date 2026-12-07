@@ -60,3 +60,8 @@ dialog li.none { color: var(--muted); border: 0; }
 @media (max-width: 760px) {
   #bar #doc-state, #bar .toggle { display: none; }
 }
+
+#bar button.accent { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+#draw-tools { display: flex; align-items: center; gap: .5rem; white-space: nowrap; }
+/* Pendant l'édition d'un dessin, seules les actions du dessin restent proposées. */
+body.drawing #bar .toggle, body.drawing #btn-fonts, body.drawing #btn-pdf, body.drawing #btn-save { display: none; }
