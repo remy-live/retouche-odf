@@ -12,7 +12,13 @@
 <!-- Accueil -->
 <main id="home">
   <h1>Retouche ODF</h1>
-  <p class="lead">Corrigez une coquille dans un document LibreOffice (Writer, Draw, Impress) sans toucher à sa mise en page.</p>
+  <p class="lead">Ouvrez et modifiez vos documents LibreOffice (Writer, Draw, Impress) depuis le navigateur.</p>
+
+  <fieldset class="modes">
+    <legend>Ouvrir avec</legend>
+    <label><input type="radio" name="mode" value="full"> <span><strong>Éditeur complet</strong> – le vrai LibreOffice dans le navigateur : rendu identique, texte, tableaux et dessins modifiables. Pour ordinateur.</span></label>
+    <label><input type="radio" name="mode" value="quick"> <span><strong>Correction rapide</strong> – léger, pour corriger une coquille depuis un téléphone. Texte seulement, mise en page préservée.</span></label>
+  </fieldset>
 
   <div class="actions">
     <button id="btn-drive" class="primary">Ouvrir depuis Google Drive</button>
@@ -53,6 +59,7 @@
 
 <div id="toast" role="status" hidden></div>
 
+<script src="coi-serviceworker.min.js"></script>
 <script src="vendor/jszip.min.js"></script>
 <script type="module" src="app.js"></script>
 </body>

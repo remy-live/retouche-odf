@@ -15,7 +15,7 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 const server = createServer(async (req, res) => {
   try {
     const p = path.join(root, req.url === '/' ? 'index.html' : decodeURIComponent(req.url.split('?')[0]));
-    res.writeHead(200, { 'Content-Type': types[path.extname(p)] || 'application/octet-stream' });
+    res.writeHead(200, { 'Content-Type': types[path.extname(p)] || 'application/octet-stream', 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp' });
     res.end(await readFile(p));
   } catch { res.writeHead(404); res.end(); }
 }).listen(0);
@@ -40,6 +40,7 @@ async function edit(find, replace) {
 async function roundTrip(fixture, edits, expected, unexpected) {
   console.log(fixture);
   await page.goto(url);
+  await page.check('input[name="mode"][value="quick"]');
   await page.setInputFiles('#file-input', path.join(root, 'test/fixtures', fixture));
   await page.waitForSelector('.para');
   for (const [a, b] of edits) await edit(a, b);
@@ -91,6 +92,7 @@ await roundTrip('schema.odg', [['magmatiqe', 'magmatique'], ['shématique', 'sch
 
 // 3. La mise en forme autour de la correction est conservée (le gras reste un seul passage).
 await page.goto(url);
+await page.check('input[name="mode"][value="quick"]');
 await page.setInputFiles('#file-input', path.join(out, 'cours.odt'));
 await page.waitForSelector('.para');
 const spans = await page.evaluate(() => {

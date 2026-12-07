@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Retouche ODF – Éditeur complet</title>
+<!-- Rend la page « isolée » (nécessaire à LibreOffice WebAssembly) même si l'hébergeur n'envoie pas les en-têtes COOP/COEP. -->
+<script src="coi-serviceworker.min.js"></script>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="office.css">
+</head>
+<body class="office">
+
+<header id="bar">
+  <button id="btn-back" title="Revenir à l'accueil" aria-label="Revenir à l'accueil">←</button>
+  <strong id="doc-name"></strong>
+  <span id="doc-state" class="muted"></span>
+  <button id="btn-fonts">Polices</button>
+  <button id="btn-pdf" disabled>Exporter en PDF</button>
+  <button id="btn-save" class="primary" disabled>Enregistrer</button>
+</header>
+
+<!-- Écran d'attente / de préparation -->
+<section id="splash">
+  <div class="card">
+    <h1 id="splash-title">Préparation…</h1>
+    <p id="splash-text" class="muted"></p>
+    <div id="splash-actions" hidden>
+      <button id="btn-continue" class="primary">Ouvrir quand même</button>
+    </div>
+  </div>
+</section>
+
+<!-- Panneau des polices -->
+<dialog id="fonts-dialog">
+  <h2>Polices du document</h2>
+  <p class="muted">Pour un rendu identique à LibreOffice sur votre ordinateur, chaque police utilisée doit être disponible ici.</p>
+  <ul id="doc-fonts"></ul>
+  <h2>Polices ajoutées</h2>
+  <ul id="imported-fonts"></ul>
+  <p>
+    <button id="btn-import">Importer des polices (.ttf, .otf)…</button>
+    <input id="font-input" type="file" accept=".ttf,.otf,.ttc" multiple hidden>
+  </p>
+  <p id="fonts-note" class="muted" hidden>Les polices ajoutées ou retirées seront prises en compte après rechargement de l'éditeur.</p>
+  <div class="dialog-actions">
+    <button id="btn-reload" class="primary" hidden>Recharger l'éditeur</button>
+    <button id="btn-fonts-close">Fermer</button>
+  </div>
+</dialog>
+
+<canvas id="qtcanvas" contenteditable="true" oncontextmenu="event.preventDefault()" onkeydown="event.preventDefault()"></canvas>
+
+<div id="toast" role="status" hidden></div>
+
+<script src="vendor/jszip.min.js"></script>
+<script type="module" src="office.js"></script>
+</body>
+</html>

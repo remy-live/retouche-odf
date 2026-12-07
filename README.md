@@ -1,63 +1,87 @@
 # Retouche ODF
 
-Une page web pour corriger une coquille dans un document LibreOffice
-(`.odt` Writer, `.odg` Draw, `.odp` Impress) depuis n'importe quel appareil,
-sans LibreOffice et sans serveur.
+Ouvrir et modifier ses documents LibreOffice (`.odt` Writer, `.odg` Draw,
+`.odp` Impress) depuis un navigateur, sans rien installer et sans serveur.
 
-L'éditeur est volontairement « chirurgical » : il affiche le texte du document,
-paragraphe par paragraphe, et ne réécrit dans le fichier que les caractères
-modifiés. Styles, images, schémas et mise en page ne sont jamais touchés.
+Deux façons d'ouvrir un document :
 
-## Utilisation
+- **Éditeur complet** (`office.html`) — le vrai LibreOffice, compilé en
+  WebAssembly ([ZetaOffice](https://zetaoffice.net)), tourne dans la page. Le
+  rendu est celui de LibreOffice, et tout est modifiable : texte, tableaux,
+  styles, formes et dessins (cliquer sur une forme fait apparaître les outils
+  de dessin). Export PDF intégré. Prévu pour un ordinateur ; environ 50 Mo sont
+  téléchargés à la première ouverture, puis gardés en cache.
+- **Correction rapide** (`index.html`) — très léger, pensé pour le téléphone :
+  le texte s'affiche paragraphe par paragraphe, on corrige une coquille, et
+  seuls les caractères modifiés sont réécrits dans le fichier. La mise en page
+  n'est jamais touchée.
 
-1. Ouvrir un document (Google Drive ou fichier de l'appareil).
-2. Chercher le mot fautif, toucher le paragraphe, corriger, valider avec Entrée.
-3. Enregistrer : le fichier est remplacé dans Drive (l'ancienne version reste
-   dans l'historique des versions de Drive), ou téléchargé / réécrit sur place
-   pour un fichier local.
+Dans les deux cas le document vient de Google Drive ou de l'appareil, et y est
+réenregistré (Drive conserve l'ancienne version dans son historique).
 
-Ce que l'éditeur ne fait pas : créer ou supprimer des paragraphes, changer la
-mise en forme, déplacer des formes, modifier notes de bas de page automatiques
-et champs (numéros de page, dates…). Les documents protégés par mot de passe
-sont refusés.
+## Polices
+
+Un rendu identique à celui de votre ordinateur exige les mêmes polices.
+À l'ouverture, l'éditeur complet :
+
+1. relève les polices demandées par le document ;
+2. télécharge automatiquement celles qui sont libres (catalogue Google Fonts,
+   via [Fontsource](https://fontsource.org)) ;
+3. signale celles qui manquent encore. Le bouton **Polices** permet d'importer
+   vos fichiers `.ttf` / `.otf` ; ils sont mémorisés dans le navigateur
+   (à refaire une fois par appareil).
+
+Arial, Times New Roman, Calibri… sont remplacées par leurs équivalents libres
+de mêmes dimensions. La césure française est incluse.
 
 ## Mise en ligne
 
-La page est entièrement statique (`index.html` + quelques fichiers). Il suffit
-de la publier sur n'importe quel hébergement HTTPS : GitHub Pages, Netlify,
-Cloudflare Pages… Pour un essai local : `python3 -m http.server` puis
-<http://localhost:8000>.
+Le site est entièrement statique : publier le dossier tel quel sur un
+hébergement HTTPS. L'éditeur complet a besoin d'une page « isolée »
+(en-têtes `Cross-Origin-Opener-Policy: same-origin` et
+`Cross-Origin-Embedder-Policy: require-corp`) :
+
+- Netlify et Cloudflare Pages lisent le fichier `_headers` fourni ;
+- ailleurs (GitHub Pages…), `coi-serviceworker.min.js` obtient le même résultat
+  au prix d'un rechargement automatique à la première visite.
+
+Essai local : `node test/serve.mjs`, puis <http://localhost:8000>.
 
 ## Connexion à Google Drive (à faire une fois)
 
-La page parle directement à Google Drive depuis le navigateur. Google exige
-pour cela un « identifiant client OAuth », gratuit :
-
-1. Aller sur <https://console.cloud.google.com/>, créer un projet.
+1. Sur <https://console.cloud.google.com/>, créer un projet.
 2. *API et services → Bibliothèque* : activer **Google Drive API**.
-3. *API et services → Écran de consentement OAuth* : type **Externe**, puis
-   ajouter votre adresse Gmail dans **Utilisateurs de test**.
-4. *API et services → Identifiants → Créer des identifiants → ID client OAuth* :
-   type **Application Web**, et dans **Origines JavaScript autorisées** mettre
-   l'adresse où la page est hébergée (par ex. `https://exemple.github.io`,
-   et `http://localhost:8000` pour les essais).
-5. Copier l'identifiant (`….apps.googleusercontent.com`) dans
-   *Réglages Google Drive* sur la page. Il est mémorisé par le navigateur.
+3. *Écran de consentement OAuth* : type **Externe**, et ajouter votre adresse
+   Gmail dans **Utilisateurs de test**.
+4. *Identifiants → Créer des identifiants → ID client OAuth*, type
+   **Application Web**. Renseigner l'adresse du site (par ex.
+   `https://exemple.netlify.app`) dans **Origines JavaScript autorisées**, et
+   la même adresse terminée par `/` dans **URI de redirection autorisés**.
+5. Copier l'identifiant (`….apps.googleusercontent.com`) dans *Réglages Google
+   Drive* sur la page d'accueil.
 
-Ce n'est pas un secret : il ne donne accès à rien sans votre connexion Google.
-La page demande l'accès complet à Drive (nécessaire pour ouvrir des fichiers
-qu'elle n'a pas créés) ; le jeton reste dans l'onglet et expire au bout d'une heure.
+L'identifiant n'est pas un secret. La page demande l'accès complet à Drive
+(nécessaire pour ouvrir des fichiers qu'elle n'a pas créés) ; le jeton de
+connexion est gardé dans le navigateur et expire au bout d'une heure.
 
 ## Tests
 
-`node test/run.mjs` (nécessite Playwright, LibreOffice et `pdftotext`) ouvre de
-vrais fichiers LibreOffice, corrige des coquilles via l'interface, puis vérifie
-avec LibreOffice que le fichier enregistré contient le texte corrigé et que
-tout le reste du document est identique à l'octet près.
+Nécessitent Playwright, LibreOffice et poppler (`pdftotext`, `pdftoppm`).
 
-## Fichiers
+- `node test/run.mjs` — correction rapide : corrige des coquilles dans de vrais
+  fichiers LibreOffice, puis vérifie avec LibreOffice que le texte est corrigé
+  et que le reste du fichier est identique à l'octet près.
+- `node test/office.mjs [document] [--font police.ttf] [--ref reference.pdf]` —
+  éditeur complet : ouverture, export PDF, saisie, enregistrement ; avec
+  `--ref`, compare l'export à un PDF de référence page par page.
 
-- `odf.js` — lecture/écriture ODF et correction ciblée du XML
-- `drive.js` — connexion Google et API Drive
-- `app.js`, `index.html`, `style.css` — interface
+## Fichiers et composants tiers
+
+- `office.html`, `office.js`, `office_thread.js` — éditeur complet
+- `index.html`, `app.js`, `odf.js` — accueil et correction rapide
+- `fonts.js`, `store.js`, `drive.js` — polices, stockage local, Google Drive
+- `vendor/zetajs` — [zetajs](https://github.com/allotropia/zetajs) (MIT) ;
+  LibreOffice WebAssembly est chargé depuis `cdn.zetaoffice.net`
+- `vendor/hyphen/hyph_fr.dic` — césure française des dictionnaires LibreOffice
 - `vendor/jszip.min.js` — [JSZip](https://stuk.github.io/jszip/) (MIT)
+- `coi-serviceworker.min.js` — [coi-serviceworker](https://github.com/gzuidhof/coi-serviceworker) (MIT)

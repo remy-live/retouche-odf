@@ -1,5 +1,6 @@
 import { OdfDocument, MIME_TYPES } from './odf.js';
 import * as drive from './drive.js';
+import * as store from './store.js';
 
 const $ = (id) => document.getElementById(id);
 const home = $('home'), editor = $('editor'), list = $('paragraphs');
@@ -50,14 +51,11 @@ const clientIdInput = $('client-id');
 clientIdInput.value = localStorage.getItem('googleClientId') || '';
 clientIdInput.addEventListener('change', () => localStorage.setItem('googleClientId', clientIdInput.value.trim()));
 
-async function ensureDrive() {
-  const clientId = clientIdInput.value.trim();
-  if (!clientId) {
-    $('settings').open = true;
-    clientIdInput.focus();
-    throw new Error("Renseignez d'abord l'identifiant client Google dans les réglages.");
-  }
-  await drive.connect(clientId);
+function requireClientId() {
+  if (drive.clientId()) return;
+  $('settings').open = true;
+  clientIdInput.focus();
+  throw new Error("Renseignez d'abord l'identifiant client Google dans les réglages.");
 }
 
 async function refreshDriveList() {
@@ -81,11 +79,26 @@ async function refreshDriveList() {
 
 $('btn-drive').addEventListener('click', async () => {
   try {
-    await ensureDrive();
-    $('drive-panel').hidden = false;
-    await refreshDriveList();
+    requireClientId();
+    if (!drive.isConnected()) return drive.connectByRedirect();
+    await showDrivePanel();
   } catch (e) { fail(e); }
 });
+
+async function showDrivePanel() {
+  $('drive-panel').hidden = false;
+  await refreshDriveList();
+}
+
+// Retour de la connexion Google (redirection).
+try {
+  const mode = drive.consumeRedirect();
+  if (mode === 'tab') {
+    // Onglet ouvert par l'éditeur uniquement pour se connecter : il a fini son travail.
+    window.close();
+    toast('Connexion réussie : vous pouvez fermer cet onglet.');
+  } else if (mode === 'page') showDrivePanel();
+} catch (e) { fail(e); }
 
 let searchTimer;
 $('drive-search').addEventListener('input', () => {
@@ -102,7 +115,22 @@ async function openFromDrive(file) {
 
 // ---------- Éditeur ----------
 
+// Choix de l'éditeur : complet (LibreOffice) ou correction rapide (léger).
+const modeInputs = [...document.querySelectorAll('input[name="mode"]')];
+const defaultMode = window.matchMedia('(min-width: 900px) and (pointer: fine)').matches ? 'full' : 'quick';
+const savedMode = localStorage.getItem('editorMode') || defaultMode;
+for (const input of modeInputs) {
+  input.checked = input.value === savedMode;
+  input.addEventListener('change', () => localStorage.setItem('editorMode', input.value));
+}
+const editorMode = () => modeInputs.find((i) => i.checked)?.value || defaultMode;
+
 async function openDocument(data, meta) {
+  if (editorMode() === 'full') {
+    await store.set('pending', { ...meta, data, unsaved: false });
+    location.href = 'office.html';
+    return;
+  }
   const doc = await OdfDocument.open(data);
   current = { doc, ...meta };
   $('doc-name').textContent = meta.name;
@@ -283,9 +311,13 @@ $('btn-save').addEventListener('click', async () => {
   updateStatus();
   try {
     const { doc } = current;
+    // La connexion Google doit être lancée directement par le clic (ouverture d'un onglet).
+    if (current.source === 'drive' && !drive.isConnected()) {
+      toast('Connexion à Google dans un nouvel onglet…');
+      await drive.connectInNewTab();
+    }
     const blob = await doc.save();
     if (current.source === 'drive') {
-      await ensureDrive();
       await drive.upload(current.driveId, blob);
       toast('Enregistré dans Google Drive.');
     } else if (current.handle) {

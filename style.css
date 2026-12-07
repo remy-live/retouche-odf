@@ -69,6 +69,11 @@ input[type="search"], input[type="text"] { width: 100%; }
 #settings label { display: block; font-size: .875rem; margin-bottom: .25rem; }
 code { font-size: .9em; }
 
+fieldset.modes { border: 1px solid var(--border); border-radius: 8px; margin: 0 0 1.25rem; padding: .5rem .9rem .75rem; background: var(--surface); }
+fieldset.modes legend { font-size: .875rem; color: var(--muted); padding: 0 .3rem; }
+fieldset.modes label { display: flex; gap: .6rem; align-items: baseline; padding: .35rem 0; cursor: pointer; }
+fieldset.modes input { flex: none; padding: 0; }
+
 /* Éditeur */
 #toolbar {
   position: sticky; top: 0; z-index: 2;

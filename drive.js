@@ -1,53 +1,81 @@
-// Accès à Google Drive depuis le navigateur (aucun serveur) :
-// connexion via Google Identity Services, puis API Drive v3.
+// Accès à Google Drive depuis le navigateur (aucun serveur).
+//
+// La connexion se fait par redirection vers Google puis retour sur la page
+// d'accueil (et non par fenêtre surgissante) : l'éditeur complet exige une page
+// « isolée » (en-têtes COOP/COEP) dans laquelle les fenêtres surgissantes de
+// connexion ne peuvent pas communiquer avec la page.
 
 import { MIME_TYPES } from './odf.js';
 
 const SCOPE = 'https://www.googleapis.com/auth/drive';
 const API = 'https://www.googleapis.com/drive/v3/files';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
+const TOKEN_KEY = 'driveToken', STATE_KEY = 'driveAuthState';
 
-let token = null;
-let tokenExpiry = 0;
-let gisLoading = null;
-
-function loadGis() {
-  gisLoading ??= new Promise((resolve, reject) => {
-    const s = document.createElement('script');
-    s.src = 'https://accounts.google.com/gsi/client';
-    s.onload = resolve;
-    s.onerror = () => { gisLoading = null; reject(new Error('Impossible de charger la connexion Google (hors ligne ?).')); };
-    document.head.append(s);
-  });
-  return gisLoading;
+function stored() {
+  try {
+    const t = JSON.parse(localStorage.getItem(TOKEN_KEY));
+    return t && Date.now() < t.expiry ? t.token : null;
+  } catch { return null; }
 }
 
-export const isConnected = () => !!token && Date.now() < tokenExpiry;
+export const isConnected = () => !!stored();
+export const clientId = () => (localStorage.getItem('googleClientId') || '').trim();
 
-/** À appeler depuis un clic (Google ouvre une fenêtre de connexion). */
-export async function connect(clientId) {
-  if (isConnected()) return token;
-  await loadGis();
-  return new Promise((resolve, reject) => {
-    const client = google.accounts.oauth2.initTokenClient({
-      client_id: clientId,
-      scope: SCOPE,
-      callback: (r) => {
-        if (r.error) return reject(new Error('Connexion Google refusée : ' + (r.error_description || r.error)));
-        token = r.access_token;
-        tokenExpiry = Date.now() + (Number(r.expires_in) - 60) * 1000;
-        resolve(token);
-      },
-      error_callback: (e) => reject(new Error('Connexion Google interrompue' + (e?.type ? ' (' + e.type + ')' : '') + '.')),
-    });
-    client.requestAccessToken({ prompt: '' });
+function authUrl(mode) {
+  const state = mode + ':' + crypto.randomUUID();
+  localStorage.setItem(STATE_KEY, state);
+  const params = new URLSearchParams({
+    client_id: clientId(),
+    redirect_uri: new URL('./', location.href).href.split(/[?#]/)[0],
+    response_type: 'token',
+    scope: SCOPE,
+    state,
+    include_granted_scopes: 'true',
   });
+  return 'https://accounts.google.com/o/oauth2/v2/auth?' + params;
+}
+
+/** Quitte la page pour se connecter ; Google renvoie ensuite sur la page d'accueil. */
+export function connectByRedirect() { location.href = authUrl('page'); }
+
+/** Se connecte dans un nouvel onglet sans quitter la page (document ouvert).
+ *  À appeler directement depuis un clic, sinon le navigateur bloque l'onglet. */
+export function connectInNewTab() {
+  if (isConnected()) return Promise.resolve();
+  window.open(authUrl('tab'), '_blank');
+  return new Promise((resolve, reject) => {
+    const started = Date.now();
+    const timer = setInterval(() => {
+      if (isConnected()) { clearInterval(timer); resolve(); }
+      else if (Date.now() - started > 180000) { clearInterval(timer); reject(new Error('Connexion Google non aboutie.')); }
+    }, 500);
+  });
+}
+
+/** À appeler au chargement de la page d'accueil : récupère le jeton renvoyé par Google.
+ *  Renvoie 'page', 'tab' ou null (pas de retour de connexion). */
+export function consumeRedirect() {
+  if (!location.hash.includes('state=')) return null;
+  const params = new URLSearchParams(location.hash.slice(1));
+  const state = params.get('state');
+  history.replaceState(null, '', location.pathname + location.search);
+  if (!state || state !== localStorage.getItem(STATE_KEY)) return null;
+  localStorage.removeItem(STATE_KEY);
+  const mode = state.split(':')[0];
+  if (params.get('error')) throw Object.assign(new Error('Connexion Google refusée : ' + params.get('error')), { mode });
+  const token = params.get('access_token');
+  if (!token) return null;
+  const expiry = Date.now() + (Number(params.get('expires_in') || 3600) - 60) * 1000;
+  localStorage.setItem(TOKEN_KEY, JSON.stringify({ token, expiry }));
+  return mode;
 }
 
 async function call(url, init = {}) {
-  if (!isConnected()) throw new Error('Session Google expirée : reconnectez-vous.');
+  const token = stored();
+  if (!token) throw new Error('Session Google expirée : reconnectez-vous.');
   const res = await fetch(url, { ...init, headers: { ...init.headers, Authorization: 'Bearer ' + token } });
-  if (res.status === 401) { token = null; throw new Error('Session Google expirée : reconnectez-vous.'); }
+  if (res.status === 401) { localStorage.removeItem(TOKEN_KEY); throw new Error('Session Google expirée : reconnectez-vous.'); }
   if (!res.ok) {
     let msg = res.status + ' ' + res.statusText;
     try { msg = (await res.json()).error.message || msg; } catch { /* pas de détail */ }
@@ -80,7 +108,7 @@ export async function download(id) {
 export async function upload(id, blob) {
   await call(`${UPLOAD}/${encodeURIComponent(id)}?uploadType=media&supportsAllDrives=true`, {
     method: 'PATCH',
-    headers: { 'Content-Type': blob.type },
+    headers: { 'Content-Type': blob.type || 'application/octet-stream' },
     body: blob,
   });
 }
