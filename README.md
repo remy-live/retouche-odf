@@ -9,7 +9,9 @@ Deux façons d'ouvrir un document :
   WebAssembly ([ZetaOffice](https://zetaoffice.net)), tourne dans la page. Le
   rendu est celui de LibreOffice, et tout est modifiable : texte, tableaux,
   styles, formes et dessins (cliquer sur une forme fait apparaître les outils
-  de dessin). Export PDF intégré. Prévu pour un ordinateur ; environ 50 Mo sont
+  de dessin). Par défaut l'affichage est épuré (le document seul, avec
+  annuler/rétablir et zoom) ; la case « Interface complète » fait apparaître
+  les menus et barres d'outils de LibreOffice. Export PDF intégré. Prévu pour un ordinateur ; environ 50 Mo sont
   téléchargés à la première ouverture, puis gardés en cache.
 - **Correction rapide** (`index.html`) — très léger, pensé pour le téléphone :
   le texte s'affiche paragraphe par paragraphe, on corrige une coquille, et

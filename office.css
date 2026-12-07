@@ -52,3 +52,11 @@ dialog li.missing .state { color: var(--danger); font-weight: 600; }
 dialog li button { padding: .15rem .5rem; font-size: .8rem; }
 dialog li.none { color: var(--muted); border: 0; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: .5rem; margin-top: 1rem; }
+
+#bar .group { display: flex; gap: .25rem; }
+#bar .group button { min-width: 2.2rem; padding: .35rem .5rem; font-size: 1.05rem; line-height: 1.2; }
+#bar .toggle { display: flex; align-items: center; gap: .35rem; font-size: .9rem; white-space: nowrap; cursor: pointer; }
+#bar .toggle input { padding: 0; }
+@media (max-width: 760px) {
+  #bar #doc-state, #bar .toggle { display: none; }
+}

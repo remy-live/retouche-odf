@@ -16,6 +16,13 @@
   <button id="btn-back" title="Revenir à l'accueil" aria-label="Revenir à l'accueil">←</button>
   <strong id="doc-name"></strong>
   <span id="doc-state" class="muted"></span>
+  <span class="group" id="edit-tools">
+    <button id="btn-undo" data-command="Undo" title="Annuler" aria-label="Annuler" disabled>↶</button>
+    <button id="btn-redo" data-command="Redo" title="Rétablir" aria-label="Rétablir" disabled>↷</button>
+    <button id="btn-zoom-out" data-command="ZoomMinus" title="Réduire l'affichage" aria-label="Réduire l'affichage" disabled>−</button>
+    <button id="btn-zoom-in" data-command="ZoomPlus" title="Agrandir l'affichage" aria-label="Agrandir l'affichage" disabled>+</button>
+  </span>
+  <label class="toggle" title="Afficher les menus et barres d'outils de LibreOffice"><input id="full-ui" type="checkbox" disabled> Interface complète</label>
   <button id="btn-fonts">Polices</button>
   <button id="btn-pdf" disabled>Exporter en PDF</button>
   <button id="btn-save" class="primary" disabled>Enregistrer</button>

@@ -49,6 +49,7 @@ function updateState() {
   $('doc-state').textContent = modified ? '● modifications non enregistrées' : '';
   $('btn-save').disabled = !helper || busy;
   $('btn-pdf').disabled = !helper || busy;
+  for (const el of document.querySelectorAll('#edit-tools button, #full-ui')) el.disabled = !helper;
   $('btn-save').textContent = pending?.source === 'drive' ? 'Enregistrer dans Drive'
     : pending?.handle ? 'Enregistrer' : 'Télécharger';
 }
@@ -240,6 +241,7 @@ async function openDocument(zHM) {
   docPath = '/tmp/document.' + ext;
   window.FS.writeFile(docPath, new Uint8Array(pending.data));
   await call('load', { path: docPath });
+  await call('ui', { full: $('full-ui').checked });
   document.body.classList.add('ready');
   // Fait correspondre la fenêtre de LibreOffice à la taille de la zone d'affichage.
   window.dispatchEvent(new Event('resize'));
@@ -250,6 +252,27 @@ async function openDocument(zHM) {
 }
 
 const readDoc = () => window.FS.readFile(docPath).slice().buffer;
+
+// ---------- Interface épurée / complète, annulation, zoom ----------
+
+$('full-ui').checked = localStorage.getItem('officeFullUi') === '1';
+$('full-ui').addEventListener('change', async () => {
+  localStorage.setItem('officeFullUi', $('full-ui').checked ? '1' : '0');
+  try {
+    await call('ui', { full: $('full-ui').checked });
+    window.dispatchEvent(new Event('resize'));
+  } catch (e) { fail(e); }
+  $('qtcanvas').focus();
+});
+
+for (const button of document.querySelectorAll('#edit-tools button')) {
+  // pointerdown + preventDefault : le document garde le curseur de saisie.
+  button.addEventListener('pointerdown', (ev) => ev.preventDefault());
+  button.addEventListener('click', () => {
+    call('dispatch', { command: button.dataset.command }).catch(fail);
+    $('qtcanvas').focus();
+  });
+}
 
 // ---------- Enregistrement et export ----------
 

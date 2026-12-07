@@ -38,6 +38,7 @@ const check = (ok, label) => { console.log((ok ? '  ok   ' : '  ÉCHEC ') + labe
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
 page.on('pageerror', (e) => { console.log('  erreur page :', e.message); failures++; });
+page.on('console', (m) => { if (m.type() === 'error' || /Error|exception/i.test(m.text())) console.log('  console :', m.text().slice(0, 300)); });
 
 await page.goto(url);
 await page.check('input[name="mode"][value="full"]');
@@ -45,7 +46,7 @@ await page.setInputFiles('#file-input', docFile);
 await page.waitForURL('**/office.html');
 
 // Polices : soit tout est disponible et LibreOffice démarre, soit l'écran des polices manquantes s'affiche.
-await page.waitForFunction(() => window.retoucheOffice?.ready || !document.getElementById('splash-actions').hidden, null, { timeout: 180000 });
+await page.waitForFunction(() => window.retoucheOffice?.ready || !document.getElementById('splash-actions').hidden, null, { timeout: 90000 }).catch(async () => { console.log('  blocage :', (await page.textContent('#splash')).replace(/\s+/g, ' ')); process.exit(1); });
 if (!await page.evaluate(() => window.retoucheOffice.ready)) {
   console.log('  polices manquantes :', await page.textContent('#splash-text'));
   if (fontFiles.length) {
@@ -56,13 +57,26 @@ if (!await page.evaluate(() => window.retoucheOffice.ready)) {
   if (await page.isVisible('#btn-continue')) await page.click('#btn-continue');
 }
 const t0 = Date.now();
-await page.waitForFunction(() => window.retoucheOffice.ready, null, { timeout: 300000 });
+await page.waitForFunction(() => window.retoucheOffice.ready, null, { timeout: 120000 }).catch(async () => { console.log('  blocage :', await page.textContent('#splash')); process.exit(1); });
 check(true, 'LibreOffice a ouvert le document (' + Math.round((Date.now() - t0) / 1000) + ' s)');
 await page.click('#btn-fonts');
 console.log('  polices :', (await page.locator('#doc-fonts li').allTextContents()).join(' | '));
 await page.click('#btn-fonts-close');
 await page.waitForTimeout(3000);
 await page.screenshot({ path: path.join(out, 'editeur.png') });
+console.log('  capture :', path.join(out, 'editeur.png'));
+
+// Interface épurée par défaut, interface LibreOffice complète sur demande, annulation.
+await page.check('#full-ui');
+await page.waitForTimeout(2500);
+await page.screenshot({ path: path.join(out, 'interface-complete.png') });
+await page.uncheck('#full-ui');
+await page.waitForTimeout(2500);
+await page.mouse.click(700, 500);
+await page.keyboard.type('ZZZ', { delay: 30 });
+await page.waitForFunction(() => window.retoucheOffice.modified, null, { timeout: 15000 }).catch(() => {});
+for (let i = 0; i < 3; i++) await page.click('#btn-undo');
+await page.waitForTimeout(1000);
 
 // Export PDF.
 let [download] = await Promise.all([page.waitForEvent('download'), page.click('#btn-pdf')]);
@@ -100,6 +114,7 @@ await download.saveAs(saved);
 execFileSync('soffice', ['--headless', '--convert-to', 'pdf', '--outdir', out, saved], { stdio: 'ignore' });
 const text = execFileSync('pdftotext', [saved.replace(/\.\w+$/, '.pdf'), '-']).toString();
 check(text.includes(marker), 'LibreOffice de bureau relit le fichier enregistré avec le texte saisi');
+check(!text.includes('ZZZ'), 'le bouton Annuler a bien retiré la saisie précédente');
 check(!await page.evaluate(() => window.retoucheOffice.modified), "après enregistrement, plus de modification en attente");
 
 console.log('captures et fichiers :', out);

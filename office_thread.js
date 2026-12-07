@@ -37,18 +37,45 @@ function kind() {
   return 'writer';
 }
 
+/** Envoie une commande « .uno: » ; renvoie false si LibreOffice ne la propose pas ici. */
+function run(controller, command, params = []) {
+  const url = zHT.transformUrl(command);
+  const dispatcher = zHT.queryDispatch(controller, url);
+  if (!dispatcher) return false;
+  dispatcher.dispatch(url, params);
+  return true;
+}
+
 const handlers = {
   load({ path }) {
     docUrl = 'file://' + path;
     xModel = desktop.loadComponentFromURL(docUrl, '_default', 0, []);
     if (!xModel) throw new Error("LibreOffice n'a pas pu ouvrir ce document.");
     // La fenêtre du document occupe toute la zone d'affichage.
-    css.awt.Toolkit.create(context).getActiveTopWindow().FullScreen = true;
+    const topWindow = css.awt.Toolkit.create(context).getActiveTopWindow()
+      || xModel.getCurrentController().getFrame().getContainerWindow();
+    topWindow.FullScreen = true;
     xModel.addModifyListener(zetajs.unoObject([css.util.XModifyListener], {
       disposing() {},
       modified() { thrPort.postMessage({ event: 'modified', value: xModel.isModified() }); },
     }));
     return { kind: kind() };
+  },
+  /** Interface épurée (document seul) ou interface LibreOffice complète. */
+  ui({ full }) {
+    const controller = xModel.getCurrentController();
+    const layout = controller.getFrame().getPropertyValue('LayoutManager');
+    layout.setVisible(full); // menus, barres d'outils, barre latérale, barre d'état
+    const flag = (name, value) => [new css.beans.PropertyValue({ Name: name, Value: value })];
+    const done = {};
+    done.ruler = kind() === 'writer' ? run(controller, 'Ruler', flag('Ruler', full))
+      : run(controller, 'ShowRuler', flag('ShowRuler', full));
+    if (!full && kind() === 'writer') done.zoom = run(controller, 'ZoomPageWidth');
+    return done;
+  },
+  /** Exécute une commande LibreOffice (« Undo », « ZoomPlus »…). */
+  dispatch({ command }) {
+    return { done: run(xModel.getCurrentController(), command) };
   },
   save() {
     xModel.store();
