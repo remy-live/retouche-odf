@@ -19,6 +19,7 @@ let docFile = path.join(root, 'test/fixtures/cours.odt');
 for (let i = 0; i < args.length; i++) {
   if (args[i] === '--font') fontFiles.push(path.resolve(args[++i]));
   else if (args[i] === '--ref') opts.ref = path.resolve(args[++i]);
+  else if (args[i] === '--url') opts.url = args[++i]; // tester un site déjà en ligne plutôt que le dossier local
   else docFile = path.resolve(args[i]);
 }
 
@@ -30,7 +31,7 @@ const server = createServer(async (req, res) => {
     res.end(await readFile(p));
   } catch { res.writeHead(404); res.end(); }
 }).listen(0);
-const url = 'http://localhost:' + server.address().port + '/';
+const url = opts.url || 'http://localhost:' + server.address().port + '/';
 const out = await mkdtemp(path.join(tmpdir(), 'retouche-office-'));
 let failures = 0;
 const check = (ok, label) => { console.log((ok ? '  ok   ' : '  ÉCHEC ') + label); if (!ok) failures++; };
@@ -41,6 +42,9 @@ page.on('pageerror', (e) => { console.log('  erreur page :', e.message); failure
 page.on('console', (m) => { if (m.type() === 'error' || /Error|exception/i.test(m.text())) console.log('  console :', m.text().slice(0, 300)); });
 
 await page.goto(url);
+// Sur un hébergement sans en-têtes COOP/COEP, la page se recharge une fois pour s'isoler.
+await page.waitForFunction(() => window.crossOriginIsolated, null, { timeout: 30000 });
+await page.waitForLoadState('load');
 await page.check('input[name="mode"][value="full"]');
 await page.setInputFiles('#file-input', docFile);
 await page.waitForURL('**/office.html');
