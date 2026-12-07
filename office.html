@@ -26,6 +26,7 @@
   <button id="btn-fonts" data-icon="fonts">Polices</button>
   <button id="btn-pdf" data-icon="pdf" disabled>PDF</button>
   <button id="btn-save" class="primary" data-icon="save" disabled>Enregistrer</button>
+  <button id="btn-more" class="icon" title="Copie, PDF dans Drive, lien direct" aria-label="Plus d'actions" data-icon="caret" disabled></button>
 </header>
 
 <!-- Barre d'outils de l'interface épurée (construite par office.js) -->
@@ -39,6 +40,8 @@
     <p id="splash-text" class="muted"></p>
     <div id="splash-actions" hidden>
       <button id="btn-continue" class="primary">Ouvrir quand même</button>
+      <button id="btn-connect" class="primary" hidden>Se connecter à Google</button>
+      <button id="btn-home" hidden>Revenir à l'accueil</button>
     </div>
   </div>
 </section>
@@ -58,6 +61,17 @@
   <div class="dialog-actions">
     <button id="btn-reload" class="primary" hidden>Recharger l'éditeur</button>
     <button id="btn-fonts-close">Fermer</button>
+  </div>
+</dialog>
+
+<!-- Le fichier a changé dans Drive depuis son ouverture -->
+<dialog id="conflict-dialog">
+  <h2>Ce document a été modifié ailleurs</h2>
+  <p>Depuis que vous l'avez ouvert ici, une autre version a été enregistrée dans Google Drive (depuis votre ordinateur, par exemple). L'enregistrer maintenant remplacerait cette version par la vôtre.</p>
+  <div class="dialog-actions">
+    <button value="cancel">Annuler</button>
+    <button value="replace">Remplacer quand même</button>
+    <button value="copy" class="primary">Enregistrer une copie</button>
   </div>
 </dialog>
 

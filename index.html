@@ -12,7 +12,7 @@
 <!-- Accueil -->
 <main id="home">
   <h1>Retouche ODF</h1>
-  <p class="lead">Ouvrez et modifiez vos documents LibreOffice (Writer, Draw, Impress) depuis le navigateur.</p>
+  <p class="lead">Ouvrez et modifiez vos documents LibreOffice (Writer, Draw, Impress, Calc) depuis le navigateur.</p>
 
   <fieldset class="modes">
     <legend>Ouvrir avec</legend>
@@ -23,13 +23,37 @@
   <div class="actions">
     <button id="btn-drive" class="primary">Ouvrir depuis Google Drive</button>
     <button id="btn-local">Ouvrir un fichier de cet appareil</button>
-    <input id="file-input" type="file" accept=".odt,.odg,.odp,.ott,.otg,.otp" hidden>
+    <input id="file-input" type="file" accept=".odt,.odg,.odp,.ods,.ott,.otg,.otp" hidden>
   </div>
 
+  <section id="recovery" class="notice" hidden>
+    <p><strong>Travail non enregistré retrouvé</strong><br><span id="recovery-text"></span></p>
+    <div class="row"><button id="btn-recover" class="primary">Reprendre</button><button id="btn-discard">Supprimer</button></div>
+  </section>
+
+  <section id="recent-panel" hidden>
+    <h2>Derniers documents ouverts</h2>
+    <ul id="recent-list" class="files"></ul>
+  </section>
+
   <section id="drive-panel" hidden>
-    <input id="drive-search" type="search" placeholder="Rechercher un document par son nom…" autocomplete="off">
+    <nav id="drive-views" class="tabs" aria-label="Emplacements Google Drive">
+      <button data-view="root" class="on">Mon Drive</button>
+      <button data-view="shared">Partagés avec moi</button>
+      <button data-view="drives">Drives partagés</button>
+      <button data-view="starred">Favoris</button>
+      <button data-view="recent">Récents</button>
+    </nav>
+    <div class="row">
+      <input id="drive-search" type="search" placeholder="Rechercher dans tout le Drive…" autocomplete="off">
+      <select id="drive-sort" aria-label="Tri">
+        <option value="name">Par nom</option>
+        <option value="date">Par date</option>
+      </select>
+    </div>
+    <nav id="drive-path" class="crumbs" aria-label="Dossier courant"></nav>
     <p id="drive-status" class="muted"></p>
-    <ul id="drive-list"></ul>
+    <ul id="drive-list" class="files"></ul>
   </section>
 
   <details id="settings">

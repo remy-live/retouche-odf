@@ -3,6 +3,7 @@
 // LibreOffice ; cette page s'occupe des polices, de l'ouverture et de
 // l'enregistrement.
 
+/* global JSZip */
 import { ZetaHelperMain } from './vendor/zetajs/zetaHelper.js';
 import * as store from './store.js';
 import * as fonts from './fonts.js';
@@ -30,6 +31,10 @@ let drawing = false;        // un dessin est en cours d'édition dans Draw
 let busy = false;
 let fontsChanged = false;
 let docFonts = [];
+let backedUp = false;       // LibreOffice a écrit le document, mais il n'est pas (encore) enregistré à destination
+let dirty = false;          // modifications faites depuis la dernière copie de secours
+let startNote = '';         // message à afficher une fois le document ouvert
+const revision = (info) => info.headRevisionId || info.modifiedTime || '';
 
 // ---------- Messages ----------
 
@@ -44,14 +49,21 @@ function toast(message, isError = false) {
 }
 const fail = (e) => { console.error(e); toast(e.message || String(e), true); };
 
-function splash(title, text = '', withContinue = false) {
+/** action : '' (attente), 'continue' (« Ouvrir quand même »), 'connect' (connexion Google) ou 'home'. */
+function splash(title, text = '', action = '') {
+  if (action === true) action = 'continue';
   $('splash-title').textContent = title;
   $('splash-text').textContent = text;
-  $('splash-actions').hidden = !withContinue;
+  $('splash-actions').hidden = !action;
+  $('btn-continue').hidden = action !== 'continue';
+  $('btn-connect').hidden = action !== 'connect';
+  $('btn-home').hidden = action !== 'connect' && action !== 'home';
 }
 
 function updateState() {
-  $('doc-state').textContent = modified ? '● modifications non enregistrées' : '';
+  $('doc-state').textContent = !modified ? ''
+    : '● modifications non enregistrées' + (pending?.unsaved && pending.savedAt ? ' · copie de secours à ' + new Date(pending.savedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '');
+  $('btn-more').disabled = !helper || busy;
   $('btn-save').disabled = !helper || busy;
   $('btn-pdf').disabled = !helper || busy;
   $('full-ui').disabled = !helper;
@@ -83,7 +95,11 @@ function call(cmd, args = {}) {
 function onThreadMessage(e, onReady) {
   const d = e.data;
   if (d.event === 'ready') onReady(d);
-  else if (d.event === 'modified') { modified = d.value; updateState(); }
+  else if (d.event === 'modified') {
+    // Après une copie de secours, LibreOffice se croit « enregistré » : seul un vrai enregistrement efface l'état modifié.
+    if (d.value) { modified = true; dirty = true; } else if (!backedUp) modified = false;
+    updateState();
+  }
   else if (d.event === 'selection') { shapeSelected = d.shape; updateState(); }
   else if (d.event === 'state') toolState(d);
   else if (d.id && waiting.has(d.id)) {
@@ -125,11 +141,14 @@ async function renderFonts() {
     name.textContent = f.family + ' – ' + f.style;
     const state = document.createElement('span');
     state.className = 'state';
-    state.textContent = f.source === 'fontsource' ? 'téléchargée automatiquement' : f.file;
-    const del = document.createElement('button');
-    del.textContent = 'Retirer';
-    del.addEventListener('click', async () => { await fonts.removeFont(f.id); markFontsChanged(); renderFonts(); });
-    li.append(name, state, del);
+    state.textContent = f.source === 'fontsource' ? 'téléchargée automatiquement' : f.source === 'drive' ? 'dossier de polices de votre Drive' : f.file;
+    li.append(name, state);
+    if (f.source !== 'drive') {
+      const del = document.createElement('button');
+      del.textContent = 'Retirer';
+      del.addEventListener('click', async () => { await fonts.removeFont(f.id); markFontsChanged(); renderFonts(); });
+      li.append(del);
+    }
     return li;
   }) : [emptyRow('Aucune pour le moment.')]));
   return rows;
@@ -155,7 +174,16 @@ $('btn-import').addEventListener('click', () => $('font-input').click());
 $('font-input').addEventListener('change', async (ev) => {
   try {
     const added = await fonts.importFiles(ev.target.files);
-    if (added.length) { markFontsChanged(); toast(added.map((f) => f.family).join(', ') + ' : ajoutée' + (added.length > 1 ? 's' : '') + '.'); }
+    if (added.length) {
+      markFontsChanged();
+      let where = '';
+      // Connecté à Drive : la police y est aussi déposée, pour la retrouver sur tous vos appareils.
+      if (drive.isConnected()) {
+        try { await fonts.sendToDrive(drive, added); where = ' (aussi déposée' + (added.length > 1 ? 's' : '') + ' dans le dossier « ' + drive.FONT_FOLDER + ' » de votre Drive)'; }
+        catch (e) { console.warn('Dépôt de la police dans Drive impossible :', e); }
+      }
+      toast(added.map((f) => f.family).join(', ') + ' : ajoutée' + (added.length > 1 ? 's' : '') + where + '.');
+    }
   } catch (e) { fail(e); }
   ev.target.value = '';
   const rows = await renderFonts();
@@ -166,12 +194,10 @@ $('font-input').addEventListener('change', async (ev) => {
 $('btn-reload').addEventListener('click', async () => {
   try {
     if (helper && modified) {
-      await call('save', { path: savePath });
-      pending.data = readDoc();
-      pending.unsaved = true;
-      await store.set('pending', pending);
+      await backup();
     }
     modified = false;
+    sessionStorage.setItem('handoff', '1');
     location.reload();
   } catch (e) { fail(e); }
 });
@@ -181,34 +207,89 @@ function describeMissing(rows) {
   if (!missing.length) return start();
   splash(
     missing.length > 1 ? 'Polices manquantes' : 'Police manquante',
-    missing.join(', ') + (missing.length > 1 ? ' ne sont pas disponibles' : " n'est pas disponible")
-      + ' : le rendu différera de celui de votre ordinateur. Importez-' + (missing.length > 1 ? 'les' : 'la')
-      + ' avec le bouton « Polices », ou ouvrez le document tel quel.',
-    true,
+    missing.join(', ') + (missing.length > 1
+      ? " ne sont pas disponibles : ce ne sont pas des polices libres, elles n'ont pas pu être téléchargées"
+      : " n'est pas disponible : ce n'est pas une police libre, elle n'a pas pu être téléchargée")
+      + '. Le rendu différera de celui de votre ordinateur. Importez-' + (missing.length > 1 ? 'les' : 'la')
+      + ' une fois avec le bouton « Polices »' + (drive.isConnected() ? ' (elle sera rangée dans votre Drive pour tous vos appareils)' : '')
+      + ', ou ouvrez le document tel quel.',
+    'continue',
   );
 }
 $('btn-continue').addEventListener('click', () => start());
 
 // ---------- Démarrage ----------
 
-async function prepare() {
+/** Lien direct (office.html?drive=…) : télécharge le document désigné, sauf s'il vient
+ *  d'être transmis par l'accueil ou s'il porte un travail non enregistré. */
+async function resolvePending() {
+  const wanted = new URLSearchParams(location.search).get('drive');
+  const handoff = sessionStorage.getItem('handoff') === '1';
+  sessionStorage.removeItem('handoff');
   pending = await store.get('pending');
+  if (!wanted) return;
+  if (pending && pending.driveId === wanted && (handoff || pending.unsaved)) return;
+  if (pending?.unsaved && !confirm('Un travail non enregistré existe pour « ' + pending.name + ' ». Ouvrir un autre document le supprimera. Continuer ?')) {
+    location.replace('./');
+    return new Promise(() => {});
+  }
+  pending = null;
+  if (!drive.clientId()) {
+    splash('Google Drive non configuré', "Ce lien ouvre un document de Google Drive : renseignez d'abord l'identifiant client Google dans les réglages de l'accueil.", 'home');
+    return new Promise(() => {});
+  }
+  if (!drive.isConnected()) {
+    splash('Connexion à Google Drive', 'Connectez-vous pour ouvrir ce document.', 'connect');
+    return new Promise(() => {});
+  }
+  splash('Téléchargement depuis Google Drive…');
+  const info = await drive.meta(wanted);
+  const data = await drive.download(wanted);
+  pending = { name: info.name, source: 'drive', driveId: wanted, rev: revision(info), parent: info.parents?.[0] || '', data, unsaved: false };
+  await store.set('pending', pending);
+}
+$('btn-connect').addEventListener('click', () => drive.connectByRedirect(location.href));
+$('btn-home').addEventListener('click', () => { location.href = './'; });
+
+async function prepare() {
+  try { await resolvePending(); }
+  catch (e) {
+    if (e.expired) { splash('Connexion à Google Drive', 'Votre session Google a expiré : reconnectez-vous pour ouvrir ce document.', 'connect'); return; }
+    throw e;
+  }
   if (!pending) {
-    splash('Aucun document à ouvrir', "Revenez à l'accueil pour choisir un document.");
+    splash('Aucun document à ouvrir', "Revenez à l'accueil pour choisir un document.", 'home');
     return;
   }
   $('doc-name').textContent = pending.name;
   document.title = pending.name + ' – Retouche ODF';
-  modified = !!pending.unsaved;
+  if (pending.source === 'drive') {
+    // L'adresse de la page devient un lien direct vers ce document.
+    history.replaceState(null, '', 'office.html?drive=' + encodeURIComponent(pending.driveId));
+    drive.rememberOpened({ id: pending.driveId, name: pending.name });
+  }
+  modified = backedUp = !!pending.unsaved;
   updateState();
 
+  const notes = [];
+  // Polices rangées dans le dossier « Polices Retouche ODF » de Drive : disponibles sur tous les appareils.
+  if (drive.isConnected()) {
+    splash('Polices de votre Drive…');
+    try {
+      const n = await fonts.syncFromDrive(drive);
+      if (n) notes.push(n + (n > 1 ? ' polices récupérées' : ' police récupérée') + ' dans votre Drive');
+    } catch (e) { console.warn('Polices de Drive indisponibles :', e); }
+  }
   splash('Analyse des polices…');
   try { docFonts = await fonts.documentFonts(pending.data); } catch { docFonts = []; }
   let rows = fonts.status(docFonts, await fonts.listImported());
+  const fetched = [];
   for (const f of rows.filter((r) => r.state === 'missing')) {
-    splash('Recherche de la police « ' + f.family + ' »…', 'Téléchargement automatique des polices libres.');
-    await fonts.fetchFromFontsource(f.family);
+    splash('Téléchargement de la police « ' + f.family + ' »…', 'Les polices libres sont téléchargées automatiquement.');
+    if (await fonts.fetchFromFontsource(f.family)) fetched.push(f.family);
   }
+  if (fetched.length) notes.push((fetched.length > 1 ? 'polices téléchargées : ' : 'police téléchargée : ') + fetched.join(', '));
+  startNote = notes.join(' · ');
   rows = fonts.status(docFonts, await fonts.listImported());
   describeMissing(rows);
 }
@@ -230,6 +311,16 @@ async function start() {
     }
     const hyph = await fetch('vendor/hyphen/hyph_fr.dic');
     if (hyph.ok) files.push([HYPH_PATH, new Uint8Array(await hyph.arrayBuffer())]);
+    // Menus et boîtes de dialogue de LibreOffice en français (pack de langue officiel).
+    try {
+      const pack = await fetch('vendor/l10n/fr.zip');
+      if (pack.ok) {
+        const zip = await JSZip.loadAsync(await pack.arrayBuffer());
+        for (const entry of Object.values(zip.files)) {
+          if (!entry.dir) files.push(['/instdir/' + entry.name, await entry.async('uint8array')]);
+        }
+      }
+    } catch (e) { console.warn('Pack de langue français indisponible :', e); }
 
     const zHM = new ZetaHelperMain('office_thread.js', { threadJsType: 'module', wasmPkg: 'free' });
     zHM.Module.preRun = [() => {
@@ -264,6 +355,7 @@ async function openDocument(zHM) {
   fontsChanged = false;
   updateState();
   refit();
+  if (startNote) toast(startNote[0].toUpperCase() + startNote.slice(1) + '.');
 }
 
 const readDoc = () => window.FS.readFile(savePath).slice().buffer;
@@ -429,8 +521,29 @@ function openPopover(kind, anchor) {
 }
 
 function closePopover() { $('popover').hidden = true; }
+
+/** Petit menu déroulant sous un bouton : [{ icon, label, action }]. */
+function openMenu(anchor, items) {
+  const pop = $('popover');
+  if (!pop.hidden && pop.dataset.kind === 'menu') return closePopover();
+  pop.dataset.kind = 'menu';
+  const list = document.createElement('div');
+  list.className = 'menu';
+  for (const item of items) {
+    const b = document.createElement('button');
+    b.innerHTML = ICONS[item.icon] + '<span></span>';
+    b.querySelector('span').textContent = item.label;
+    b.addEventListener('click', () => { closePopover(); item.action(); });
+    list.append(b);
+  }
+  pop.replaceChildren(list);
+  pop.hidden = false;
+  const box = anchor.getBoundingClientRect();
+  pop.style.top = box.bottom + 6 + 'px';
+  pop.style.left = Math.max(8, Math.min(box.left, window.innerWidth - pop.offsetWidth - 8)) + 'px';
+}
 document.addEventListener('pointerdown', (ev) => {
-  if (!$('popover').hidden && !ev.target.closest('#popover, #tools')) closePopover();
+  if (!$('popover').hidden && !ev.target.closest('#popover, #tools, #btn-more')) closePopover();
 }, true);
 
 // ---------- Dessins : édition dans Draw, puis retour dans le document ----------
@@ -466,29 +579,96 @@ function downloadBlob(blob, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 
-async function withBusy(action) {
+async function withBusy(action, quiet = false) {
   if (busy) return;
   busy = true;
-  updateState();
+  if (!quiet) updateState();
   try { await action(); } catch (e) { fail(e); }
   finally { busy = false; updateState(); }
 }
 
+/** Fait écrire le document par LibreOffice et le rend. Tant qu'il n'est pas arrivé à
+ *  destination, il reste « modifié » pour l'utilisateur et sert de copie de secours. */
+async function produce() {
+  backedUp = true;
+  await call('save', { path: savePath });
+  const data = readDoc();
+  dirty = false;
+  pending.data = data;
+  pending.unsaved = true;
+  pending.savedAt = Date.now();
+  await store.set('pending', pending);
+  const ext = docPath.split('.').pop();
+  return { data, blob: new Blob([data], { type: MIME[ext] || 'application/octet-stream' }) };
+}
+const backup = produce;
+
+async function markSaved() {
+  pending.unsaved = false;
+  delete pending.savedAt;
+  await store.set('pending', pending);
+  // Des modifications faites pendant l'envoi restent à enregistrer.
+  if (!dirty) { modified = false; backedUp = false; }
+}
+
+// Copie de secours régulière : retrouvée à l'accueil si l'onglet est fermé ou plante.
+setInterval(() => {
+  if (helper && modified && dirty && !busy && !drawing && document.body.classList.contains('ready')) withBusy(backup, true);
+}, 30000);
+
+/** À appeler directement depuis un clic : ouvre au besoin l'onglet de connexion Google. */
+function ensureDrive() {
+  if (pending.source !== 'drive' || drive.isConnected()) return Promise.resolve();
+  toast('Session Google expirée : reconnexion dans un nouvel onglet…');
+  return drive.connectInNewTab();
+}
+
+/** Le fichier a changé dans Drive depuis l'ouverture : 'replace', 'copy' ou 'cancel'. */
+function askConflict() {
+  const dialog = $('conflict-dialog');
+  return new Promise((resolve) => {
+    dialog.returnValue = 'cancel';
+    dialog.addEventListener('close', () => resolve(dialog.returnValue || 'cancel'), { once: true });
+    dialog.showModal();
+  });
+}
+for (const b of document.querySelectorAll('#conflict-dialog button')) b.addEventListener('click', () => $('conflict-dialog').close(b.value));
+
+const copyName = (name) => name.replace(/(\.\w+)?$/, ' (copie)$1');
+
+/** Enregistre le document sous un autre nom, à côté de l'original ; on continue ensuite sur la copie. */
+async function saveCopy(blob, name) {
+  if (pending.source === 'drive') {
+    const info = await drive.create(name, pending.parent, blob);
+    Object.assign(pending, { driveId: info.id, name: info.name, rev: revision(info), parent: info.parents?.[0] || pending.parent });
+    $('doc-name').textContent = pending.name;
+    document.title = pending.name + ' – Retouche ODF';
+    history.replaceState(null, '', 'office.html?drive=' + encodeURIComponent(pending.driveId));
+    drive.rememberOpened({ id: pending.driveId, name: pending.name });
+    await markSaved();
+    toast('Copie enregistrée dans Drive : vous travaillez maintenant sur « ' + pending.name + ' ».');
+  } else {
+    downloadBlob(blob, name);
+    toast('Copie téléchargée.');
+  }
+}
+
 $('btn-save').addEventListener('click', () => {
   // La connexion Google doit être lancée directement par le clic (ouverture d'un onglet).
-  let connected = Promise.resolve();
-  if (pending.source === 'drive' && !drive.isConnected()) {
-    toast('Connexion à Google dans un nouvel onglet…');
-    connected = drive.connectInNewTab();
-  }
+  const connected = ensureDrive();
   withBusy(async () => {
     await connected;
-    await call('save', { path: savePath });
-    const data = readDoc();
-    const ext = docPath.split('.').pop();
-    const blob = new Blob([data], { type: MIME[ext] || 'application/octet-stream' });
+    const { blob } = await produce();
     if (pending.source === 'drive') {
-      await drive.upload(pending.driveId, blob);
+      // Protection contre l'écrasement : le fichier a-t-il changé ailleurs depuis l'ouverture ?
+      const now = await drive.meta(pending.driveId);
+      if (pending.rev && revision(now) !== pending.rev) {
+        const choice = await askConflict();
+        if (choice === 'cancel') return;
+        if (choice === 'copy') return saveCopy(blob, copyName(pending.name));
+      }
+      const info = await drive.upload(pending.driveId, blob);
+      pending.rev = revision(info);
       toast('Enregistré dans Google Drive.');
     } else if (pending.handle) {
       const writable = await pending.handle.createWritable();
@@ -499,19 +679,45 @@ $('btn-save').addEventListener('click', () => {
       downloadBlob(blob, pending.name);
       toast('Fichier téléchargé.');
     }
-    pending.data = data;
-    pending.unsaved = false;
-    await store.set('pending', pending);
-    modified = false;
+    await markSaved();
   });
 });
 
-$('btn-pdf').addEventListener('click', () => withBusy(async () => {
+async function exportPdf() {
   await call('pdf', { path: '/tmp/export.pdf' });
-  const data = window.FS.readFile('/tmp/export.pdf').slice();
-  downloadBlob(new Blob([data], { type: 'application/pdf' }), pending.name.replace(/\.\w+$/, '') + '.pdf');
+  return new Blob([window.FS.readFile('/tmp/export.pdf').slice()], { type: 'application/pdf' });
+}
+const pdfName = () => pending.name.replace(/\.\w+$/, '') + '.pdf';
+
+$('btn-pdf').addEventListener('click', () => withBusy(async () => {
+  downloadBlob(await exportPdf(), pdfName());
   toast('PDF exporté.');
 }));
+
+// Menu « Plus » : copie, PDF dans Drive, lien direct.
+$('btn-more').addEventListener('click', () => {
+  const onDrive = pending.source === 'drive';
+  openMenu($('btn-more'), [
+    { icon: 'copy', label: 'Enregistrer une copie…', action: () => {
+      const name = prompt('Nom de la copie :', copyName(pending.name));
+      if (!name) return;
+      const connected = ensureDrive();
+      withBusy(async () => { await connected; const { blob } = await produce(); await saveCopy(blob, name.trim()); });
+    } },
+    onDrive && { icon: 'cloud', label: 'Exporter le PDF dans Drive', action: () => {
+      const connected = ensureDrive();
+      withBusy(async () => {
+        await connected;
+        await drive.createOrReplace(pdfName(), pending.parent, await exportPdf());
+        toast('« ' + pdfName() + ' » enregistré dans Drive, à côté du document.');
+      });
+    } },
+    onDrive && { icon: 'link', label: 'Copier le lien direct', action: async () => {
+      try { await navigator.clipboard.writeText(location.href); toast('Lien copié : il rouvre directement ce document.'); }
+      catch { prompt('Lien direct vers ce document :', location.href); }
+    } },
+  ].filter(Boolean));
+});
 
 $('btn-back').addEventListener('click', () => {
   if (modified && !confirm('Des modifications ne sont pas enregistrées. Quitter quand même ?')) return;
@@ -522,6 +728,6 @@ $('btn-back').addEventListener('click', () => {
 window.addEventListener('beforeunload', (ev) => { if (modified) ev.preventDefault(); });
 
 // Accès direct pour les tests automatisés.
-window.retoucheOffice = { call, get shapeSelected() { return shapeSelected; }, get drawing() { return drawing; }, get modified() { return modified; }, get ready() { return document.body.classList.contains('ready'); } };
+window.retoucheOffice = { call, backup: () => withBusy(backup, true), get shapeSelected() { return shapeSelected; }, get drawing() { return drawing; }, get modified() { return modified; }, get ready() { return document.body.classList.contains('ready'); } };
 
 prepare().catch(showFatal);

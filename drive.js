@@ -37,7 +37,17 @@ function authUrl(mode) {
 }
 
 /** Quitte la page pour se connecter ; Google renvoie ensuite sur la page d'accueil. */
-export function connectByRedirect() { location.href = authUrl('page'); }
+export function connectByRedirect(returnTo = '') {
+  if (returnTo) localStorage.setItem('driveReturnTo', returnTo); else localStorage.removeItem('driveReturnTo');
+  location.href = authUrl('page');
+}
+
+/** Adresse à rouvrir après la connexion (lien direct vers un document), le cas échéant. */
+export function takeReturnTo() {
+  const url = localStorage.getItem('driveReturnTo');
+  localStorage.removeItem('driveReturnTo');
+  return url;
+}
 
 /** Se connecte dans un nouvel onglet sans quitter la page (document ouvert).
  *  À appeler directement depuis un clic, sinon le navigateur bloque l'onglet. */
@@ -73,9 +83,9 @@ export function consumeRedirect() {
 
 async function call(url, init = {}) {
   const token = stored();
-  if (!token) throw new Error('Session Google expirée : reconnectez-vous.');
+  if (!token) throw Object.assign(new Error('Session Google expirée : reconnectez-vous.'), { expired: true });
   const res = await fetch(url, { ...init, headers: { ...init.headers, Authorization: 'Bearer ' + token } });
-  if (res.status === 401) { localStorage.removeItem(TOKEN_KEY); throw new Error('Session Google expirée : reconnectez-vous.'); }
+  if (res.status === 401) { localStorage.removeItem(TOKEN_KEY); throw Object.assign(new Error('Session Google expirée : reconnectez-vous.'), { expired: true }); }
   if (!res.ok) {
     let msg = res.status + ' ' + res.statusText;
     try { msg = (await res.json()).error.message || msg; } catch { /* pas de détail */ }
@@ -84,31 +94,138 @@ async function call(url, init = {}) {
   return res;
 }
 
-/** Liste les documents ODF, les plus récemment modifiés d'abord. */
-export async function list(search = '') {
-  const mimes = Object.values(MIME_TYPES).map((m) => `mimeType='${m}'`).join(' or ');
-  let q = `(${mimes}) and trashed=false`;
-  if (search.trim()) q += ` and name contains '${search.trim().replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
-  const params = new URLSearchParams({
-    q,
-    orderBy: 'modifiedTime desc',
-    pageSize: '50',
-    fields: 'files(id,name,mimeType,modifiedTime)',
-    supportsAllDrives: 'true',
-    includeItemsFromAllDrives: 'true',
-  });
-  return (await (await call(API + '?' + params)).json()).files;
+/** Types de documents proposés dans le navigateur de fichiers. */
+export const DOC_MIMES = { ...MIME_TYPES, ods: 'application/vnd.oasis.opendocument.spreadsheet' };
+const FOLDER = 'application/vnd.google-apps.folder';
+const SHORTCUT = 'application/vnd.google-apps.shortcut';
+const FIELDS = 'id,name,mimeType,modifiedTime,starred,parents,headRevisionId,driveId,shortcutDetails';
+const quote = (text) => "'" + String(text).replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'";
+const DOCS = '(' + Object.values(DOC_MIMES).map((m) => `mimeType='${m}'`).join(' or ') + ')';
+const ALL_DRIVES = { supportsAllDrives: 'true', includeItemsFromAllDrives: 'true' };
+
+export const isFolder = (file) => file.mimeType === FOLDER;
+
+/** Un raccourci Drive se comporte comme l'élément qu'il désigne. */
+function resolve(file) {
+  if (file.mimeType !== SHORTCUT || !file.shortcutDetails) return file;
+  return { ...file, id: file.shortcutDetails.targetId, mimeType: file.shortcutDetails.targetMimeType };
+}
+
+async function query(q, orderBy, extra = {}, limit = 1000) {
+  const files = [];
+  let pageToken = '';
+  do {
+    const params = new URLSearchParams({ q, orderBy, pageSize: String(Math.min(limit, 200)), fields: `nextPageToken,files(${FIELDS})`, ...ALL_DRIVES, ...extra });
+    if (pageToken) params.set('pageToken', pageToken);
+    const page = await (await call(API + '?' + params)).json();
+    files.push(...page.files);
+    pageToken = page.nextPageToken || '';
+  } while (pageToken && files.length < limit);
+  const known = new Set(Object.values(DOC_MIMES));
+  return files.map(resolve).filter((f) => f.mimeType === FOLDER || known.has(f.mimeType));
+}
+
+const visible = `(mimeType='${FOLDER}' or mimeType='${SHORTCUT}' or ${DOCS}) and trashed=false`;
+
+/** Contenu d'un dossier : sous-dossiers et documents ODF. */
+export const listFolder = (id) => query(`${quote(id)} in parents and ${visible}`, 'folder,name_natural');
+
+/** Vues transversales : partagés avec moi, favoris, récents. */
+export const listShared = () => query(`sharedWithMe=true and ${visible}`, 'folder,name_natural');
+export const listStarred = () => query(`starred=true and ${visible}`, 'folder,name_natural');
+export const listRecent = () => query(`${DOCS} and trashed=false`, 'modifiedTime desc', {}, 40);
+
+/** Recherche par nom dans tout le Drive (dossiers et documents). */
+export const search = (text) => query(`name contains ${quote(text.trim())} and ${visible}`, 'folder,modifiedTime desc', {}, 60);
+
+/** Drives partagés (espaces d'équipe). */
+export async function listSharedDrives() {
+  const res = await (await call('https://www.googleapis.com/drive/v3/drives?pageSize=100&fields=drives(id,name)')).json();
+  return (res.drives || []).map((d) => ({ id: d.id, name: d.name, mimeType: FOLDER }));
+}
+
+/** Compatibilité : documents ODF les plus récents, filtrés par nom. */
+export const list = (text = '') => (text.trim() ? search(text) : listRecent());
+
+export async function meta(id) {
+  return (await call(`${API}/${encodeURIComponent(id)}?fields=${FIELDS}&supportsAllDrives=true`)).json();
 }
 
 export async function download(id) {
   return (await call(`${API}/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`)).arrayBuffer();
 }
 
-/** Remplace le contenu du fichier (Drive conserve l'ancienne version dans l'historique). */
+/** Remplace le contenu du fichier (Drive conserve l'ancienne version dans l'historique).
+ *  Rend les informations du fichier après l'envoi (dont sa nouvelle révision). */
 export async function upload(id, blob) {
-  await call(`${UPLOAD}/${encodeURIComponent(id)}?uploadType=media&supportsAllDrives=true`, {
+  return (await call(`${UPLOAD}/${encodeURIComponent(id)}?uploadType=media&supportsAllDrives=true&fields=${FIELDS}`, {
     method: 'PATCH',
     headers: { 'Content-Type': blob.type || 'application/octet-stream' },
     body: blob,
+  })).json();
+}
+
+/** Crée un fichier dans un dossier (ou à la racine de Mon Drive). */
+export async function create(name, parentId, blob) {
+  const boundary = 'retouche' + crypto.randomUUID();
+  const info = { name, mimeType: blob.type || 'application/octet-stream', ...(parentId ? { parents: [parentId] } : {}) };
+  const body = new Blob([
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(info)}\r\n`,
+    `--${boundary}\r\nContent-Type: ${info.mimeType}\r\n\r\n`, blob, `\r\n--${boundary}--`,
+  ]);
+  return (await call(`${UPLOAD}?uploadType=multipart&supportsAllDrives=true&fields=${FIELDS}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'multipart/related; boundary=' + boundary },
+    body,
+  })).json();
+}
+
+/** Crée le fichier, ou remplace celui qui porte déjà ce nom dans le dossier. */
+export async function createOrReplace(name, parentId, blob) {
+  const where = parentId ? `${quote(parentId)} in parents and ` : '';
+  const params = new URLSearchParams({ q: `${where}name=${quote(name)} and trashed=false`, fields: 'files(id)', ...ALL_DRIVES });
+  const existing = (await (await call(API + '?' + params)).json()).files[0];
+  return existing ? upload(existing.id, blob) : create(name, parentId, blob);
+}
+
+// ---------- Dossier de polices ----------
+
+export const FONT_FOLDER = 'Polices Retouche ODF';
+
+async function fontFolder(createIfMissing) {
+  const params = new URLSearchParams({ q: `name=${quote(FONT_FOLDER)} and mimeType='${FOLDER}' and trashed=false`, fields: 'files(id)', ...ALL_DRIVES });
+  const found = (await (await call(API + '?' + params)).json()).files[0];
+  if (found || !createIfMissing) return found ? found.id : null;
+  const res = await call(`${API}?fields=id`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: FONT_FOLDER, mimeType: FOLDER }),
   });
+  return (await res.json()).id;
+}
+
+/** Fichiers de police (.ttf, .otf, .ttc) du dossier « Polices Retouche ODF », où qu'il soit rangé. */
+export async function listFontFiles() {
+  const folder = await fontFolder(false);
+  if (!folder) return [];
+  const params = new URLSearchParams({ q: `${quote(folder)} in parents and trashed=false`, pageSize: '200', fields: 'files(id,name,modifiedTime,size)', ...ALL_DRIVES });
+  const files = (await (await call(API + '?' + params)).json()).files;
+  return files.filter((f) => /\.(ttf|otf|ttc)$/i.test(f.name));
+}
+
+/** Dépose une police dans le dossier de polices (créé au besoin). */
+export async function uploadFont(name, data) {
+  const folder = await fontFolder(true);
+  return createOrReplace(name, folder, new Blob([data], { type: 'font/ttf' }));
+}
+
+// ---------- Derniers documents ouverts avec cet outil ----------
+
+const RECENT_KEY = 'driveRecent';
+export function recentlyOpened() {
+  try { return JSON.parse(localStorage.getItem(RECENT_KEY)) || []; } catch { return []; }
+}
+export function rememberOpened(file) {
+  const list = [{ id: file.id, name: file.name, time: Date.now() }, ...recentlyOpened().filter((f) => f.id !== file.id)].slice(0, 8);
+  localStorage.setItem(RECENT_KEY, JSON.stringify(list));
 }

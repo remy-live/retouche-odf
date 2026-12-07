@@ -1,6 +1,7 @@
 import { OdfDocument, MIME_TYPES } from './odf.js';
 import * as drive from './drive.js';
 import * as store from './store.js';
+import { ICONS } from './icons.js';
 
 const $ = (id) => document.getElementById(id);
 const home = $('home'), editor = $('editor'), list = $('paragraphs');
@@ -30,7 +31,7 @@ $('btn-local').addEventListener('click', async () => {
   if (!canPickInPlace) return $('file-input').click();
   try {
     const [handle] = await window.showOpenFilePicker({
-      types: [{ description: 'Documents OpenDocument', accept: { 'application/vnd.oasis.opendocument.text': ['.odt', '.ott'], 'application/vnd.oasis.opendocument.graphics': ['.odg', '.otg'], 'application/vnd.oasis.opendocument.presentation': ['.odp', '.otp'] } }],
+      types: [{ description: 'Documents OpenDocument', accept: { 'application/vnd.oasis.opendocument.text': ['.odt', '.ott'], 'application/vnd.oasis.opendocument.graphics': ['.odg', '.otg'], 'application/vnd.oasis.opendocument.presentation': ['.odp', '.otp'], 'application/vnd.oasis.opendocument.spreadsheet': ['.ods'] } }],
     });
     const file = await handle.getFile();
     await openDocument(await file.arrayBuffer(), { name: file.name, source: 'local', handle });
@@ -58,24 +59,93 @@ function requireClientId() {
   throw new Error("Renseignez d'abord l'identifiant client Google dans les réglages.");
 }
 
+// Emplacement affiché : une vue (Mon Drive, partagés…) et le chemin parcouru dans ses dossiers.
+// Il est mémorisé : on retrouve le dossier de cours où l'on était.
+const VIEWS = { root: 'Mon Drive', shared: 'Partagés avec moi', drives: 'Drives partagés', starred: 'Favoris', recent: 'Récents' };
+let place = { view: 'root', path: [] };
+try {
+  const saved = JSON.parse(localStorage.getItem('drivePlace'));
+  if (saved && VIEWS[saved.view] && Array.isArray(saved.path)) place = saved;
+} catch { /* emplacement par défaut */ }
+$('drive-sort').value = localStorage.getItem('driveSort') || 'name';
+let listing = 0;
+
+const FILE_ICON = { 'application/vnd.oasis.opendocument.spreadsheet': 'sheet', 'application/vnd.oasis.opendocument.graphics': 'drawing', 'application/vnd.oasis.opendocument.presentation': 'slides' };
+const shortDate = (time) => new Date(time).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
+
+function fileRow(file, onClick) {
+  const li = document.createElement('li'), b = document.createElement('button');
+  const folder = drive.isFolder(file);
+  li.className = folder ? 'folder' : 'file';
+  b.innerHTML = ICONS[folder ? 'folder' : FILE_ICON[file.mimeType] || 'doc'];
+  const name = document.createElement('span'), date = document.createElement('span');
+  name.className = 'name'; name.textContent = file.name;
+  date.className = 'date'; date.textContent = !folder && (file.modifiedTime || file.time) ? shortDate(file.modifiedTime || file.time) : '';
+  b.append(name, date);
+  b.addEventListener('click', onClick);
+  li.append(b);
+  return li;
+}
+
+function renderPath() {
+  const nav = $('drive-path');
+  const crumbs = [{ name: VIEWS[place.view], depth: 0 }, ...place.path.map((p, i) => ({ name: p.name, depth: i + 1 }))];
+  nav.replaceChildren(...crumbs.flatMap((c, i) => {
+    const b = document.createElement('button');
+    b.textContent = c.name;
+    if (i < crumbs.length - 1) b.addEventListener('click', () => go(place.view, place.path.slice(0, c.depth)));
+    const sep = document.createElement('span');
+    sep.className = 'sep'; sep.textContent = '›';
+    return i ? [sep, b] : [b];
+  }));
+  for (const b of $('drive-views').children) b.classList.toggle('on', b.dataset.view === place.view);
+}
+
+function go(view, path) {
+  place = { view, path };
+  localStorage.setItem('drivePlace', JSON.stringify(place));
+  $('drive-search').value = '';
+  return refreshDriveList();
+}
+
 async function refreshDriveList() {
   const status = $('drive-status'), ul = $('drive-list');
+  const text = $('drive-search').value.trim();
+  const turn = ++listing;
   status.textContent = 'Chargement…';
+  $('drive-path').hidden = !!text;
+  renderPath();
   try {
-    const files = await drive.list($('drive-search').value);
-    ul.replaceChildren(...files.map((f) => {
-      const li = document.createElement('li'), b = document.createElement('button');
-      const name = document.createElement('span'), date = document.createElement('span');
-      name.className = 'name'; name.textContent = f.name;
-      date.className = 'date'; date.textContent = new Date(f.modifiedTime).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
-      b.append(name, date);
-      b.addEventListener('click', () => openFromDrive(f));
-      li.append(b);
-      return li;
-    }));
-    status.textContent = files.length ? '' : 'Aucun document .odt, .odg ou .odp trouvé.';
-  } catch (e) { status.textContent = ''; fail(e); }
+    const here = place.path.at(-1);
+    let files = text ? await drive.search(text)
+      : here ? await drive.listFolder(here.id)
+      : place.view === 'root' ? await drive.listFolder('root')
+      : place.view === 'shared' ? await drive.listShared()
+      : place.view === 'drives' ? await drive.listSharedDrives()
+      : place.view === 'starred' ? await drive.listStarred()
+      : await drive.listRecent();
+    if (turn !== listing) return; // une demande plus récente est en cours
+    if ($('drive-sort').value === 'date' || (place.view === 'recent' && !here && !text)) {
+      files = [...files].sort((a, b) => drive.isFolder(b) - drive.isFolder(a) || (b.modifiedTime || '').localeCompare(a.modifiedTime || ''));
+    } else {
+      files = [...files].sort((a, b) => drive.isFolder(b) - drive.isFolder(a) || a.name.localeCompare(b.name, 'fr', { numeric: true, sensitivity: 'base' }));
+    }
+    ul.replaceChildren(...files.map((f) => fileRow(f, () => {
+      if (drive.isFolder(f)) go(place.view, [...(text ? [] : place.path), { id: f.id, name: f.name }]);
+      else openFromDrive(f);
+    })));
+    status.textContent = files.length ? '' : text ? 'Aucun dossier ni document ne porte ce nom.' : 'Aucun dossier ni document LibreOffice ici.';
+  } catch (e) {
+    if (turn !== listing) return;
+    status.textContent = '';
+    ul.replaceChildren();
+    if (e.expired) { status.textContent = 'Session Google expirée.'; return drive.connectByRedirect(); }
+    fail(e);
+  }
 }
+
+for (const b of $('drive-views').children) b.addEventListener('click', () => go(b.dataset.view, []));
+$('drive-sort').addEventListener('change', () => { localStorage.setItem('driveSort', $('drive-sort').value); refreshDriveList(); });
 
 $('btn-drive').addEventListener('click', async () => {
   try {
@@ -90,6 +160,13 @@ async function showDrivePanel() {
   await refreshDriveList();
 }
 
+function renderRecent() {
+  const files = drive.clientId() ? drive.recentlyOpened() : [];
+  $('recent-panel').hidden = !files.length;
+  $('recent-list').replaceChildren(...files.slice(0, 5).map((f) => fileRow(f, () => openFromDrive(f))));
+}
+renderRecent();
+
 // Retour de la connexion Google (redirection).
 try {
   const mode = drive.consumeRedirect();
@@ -97,7 +174,10 @@ try {
     // Onglet ouvert par l'éditeur uniquement pour se connecter : il a fini son travail.
     window.close();
     toast('Connexion réussie : vous pouvez fermer cet onglet.');
-  } else if (mode === 'page') showDrivePanel();
+  } else if (mode === 'page') {
+    const back = drive.takeReturnTo();
+    if (back) location.replace(back); else showDrivePanel();
+  } else if (drive.isConnected()) showDrivePanel();
 } catch (e) { fail(e); }
 
 let searchTimer;
@@ -106,12 +186,41 @@ $('drive-search').addEventListener('input', () => {
   searchTimer = setTimeout(refreshDriveList, 350);
 });
 
+const officeUrl = (id) => 'office.html?drive=' + encodeURIComponent(id);
+
 async function openFromDrive(file) {
   try {
+    if (editorMode() === 'full') {
+      // L'éditeur complet télécharge lui-même le document : son adresse est un lien direct vers lui.
+      if (!drive.isConnected()) return drive.connectByRedirect(officeUrl(file.id));
+      location.href = officeUrl(file.id);
+      return;
+    }
+    if (!drive.isConnected()) return drive.connectByRedirect();
     toast('Ouverture de « ' + file.name + ' »…');
-    await openDocument(await drive.download(file.id), { name: file.name, source: 'drive', driveId: file.id });
+    const info = await drive.meta(file.id);
+    if (!Object.values(MIME_TYPES).includes(info.mimeType)) throw new Error("La correction rapide n'ouvre que les textes, dessins et présentations : utilisez l'éditeur complet.");
+    await openDocument(await drive.download(file.id), { name: info.name, source: 'drive', driveId: file.id, rev: info.headRevisionId || info.modifiedTime });
+    drive.rememberOpened(info);
   } catch (e) { fail(e); }
 }
+
+// ---------- Travail non enregistré retrouvé (onglet fermé, panne…) ----------
+
+store.get('pending').then((pending) => {
+  if (!pending?.unsaved) return;
+  $('recovery-text').textContent = '« ' + pending.name + ' »' + (pending.savedAt ? ', copie de secours du ' + new Date(pending.savedAt).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }) : '') + '.';
+  $('recovery').hidden = false;
+  $('btn-recover').addEventListener('click', () => {
+    sessionStorage.setItem('handoff', '1');
+    location.href = pending.driveId ? officeUrl(pending.driveId) : 'office.html';
+  });
+  $('btn-discard').addEventListener('click', async () => {
+    if (!confirm('Supprimer définitivement ce travail non enregistré ?')) return;
+    await store.remove('pending');
+    $('recovery').hidden = true;
+  });
+}).catch(() => {});
 
 // ---------- Éditeur ----------
 
@@ -128,6 +237,7 @@ const editorMode = () => modeInputs.find((i) => i.checked)?.value || defaultMode
 async function openDocument(data, meta) {
   if (editorMode() === 'full') {
     await store.set('pending', { ...meta, data, unsaved: false });
+    sessionStorage.setItem('handoff', '1');
     location.href = 'office.html';
     return;
   }
@@ -318,7 +428,11 @@ $('btn-save').addEventListener('click', async () => {
     }
     const blob = await doc.save();
     if (current.source === 'drive') {
-      await drive.upload(current.driveId, blob);
+      const now = await drive.meta(current.driveId);
+      if (current.rev && (now.headRevisionId || now.modifiedTime) !== current.rev
+        && !confirm('Ce document a été modifié ailleurs depuis son ouverture. Remplacer quand même la version de Drive par la vôtre ?')) return;
+      const info = await drive.upload(current.driveId, blob);
+      current.rev = info.headRevisionId || info.modifiedTime;
       toast('Enregistré dans Google Drive.');
     } else if (current.handle) {
       const writable = await current.handle.createWritable();

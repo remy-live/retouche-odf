@@ -193,19 +193,72 @@ export async function importFiles(files) {
 
 export const removeFont = (id) => store.deleteFont(id);
 
-/** Tente de récupérer une police libre sur Fontsource. Renvoie true si elle a été ajoutée. */
-export async function fetchFromFontsource(family) {
+// ---------- Dossier de polices dans Google Drive ----------
+
+/** Récupère les polices du dossier Drive « Polices Retouche ODF » qui ne sont pas encore
+ *  dans ce navigateur, et oublie celles qui en ont été retirées. Renvoie le nombre de polices ajoutées. */
+export async function syncFromDrive(drive) {
+  const remote = await drive.listFontFiles();
+  const local = (await store.allFonts()).filter((f) => f.source === 'drive');
+  const wanted = new Map(remote.map((f) => ['drive-' + f.id, f]));
+  for (const f of local) if (!wanted.has(f.id)) await store.deleteFont(f.id);
+  let added = 0;
+  for (const [id, file] of wanted) {
+    if (local.some((f) => f.id === id && f.version === file.modifiedTime)) continue;
+    try {
+      const data = await drive.download(file.id);
+      await store.putFont({ id, file: file.name, source: 'drive', version: file.modifiedTime, ...parseFontNames(data), data });
+      added++;
+    } catch (e) { console.warn('Police « ' + file.name + ' » illisible :', e); }
+  }
+  return added;
+}
+
+/** Dépose dans Drive des polices importées à la main ; elles deviennent des polices « Drive ». */
+export async function sendToDrive(drive, imported) {
+  for (const font of imported) {
+    const info = await drive.uploadFont(font.file, font.data);
+    await store.deleteFont(font.id);
+    await store.putFont({ ...font, id: 'drive-' + info.id, source: 'drive', version: info.modifiedTime });
+  }
+}
+
+// ---------- Téléchargement automatique des polices libres ----------
+
+// Un document peut demander une graisse précise comme si c'était une famille (« Josefin Sans Light »).
+const WEIGHT_WORDS = [
+  ['extra light', 200], ['extralight', 200], ['ultra light', 200], ['semi bold', 600], ['semibold', 600], ['demi bold', 600],
+  ['extra bold', 800], ['extrabold', 800], ['thin', 100], ['light', 300], ['regular', 400], ['medium', 500], ['bold', 700], ['black', 900], ['heavy', 900],
+];
+
+async function fontsourceMeta(family) {
   const id = key(family).replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
-  if (!id) return false;
-  let meta;
+  if (!id) return null;
   try {
     const res = await fetch('https://api.fontsource.org/v1/fonts/' + id);
-    if (!res.ok) return false;
-    meta = await res.json();
-  } catch { return false; }
-  if (!meta.variants || key(meta.family || '') !== key(family)) return false;
+    if (!res.ok) return null;
+    const meta = await res.json();
+    return meta.variants && key(meta.family || '') === key(family) ? { id, meta } : null;
+  } catch { return null; }
+}
+
+/** Tente de récupérer une police libre sur Fontsource (qui redistribue le catalogue Google Fonts).
+ *  Renvoie true si elle a été ajoutée. */
+export async function fetchFromFontsource(family) {
+  let found = await fontsourceMeta(family), only = null;
+  if (!found) {
+    // « Famille + graisse » : on télécharge cette graisse et on lui donne le nom demandé.
+    for (const [word, weight] of WEIGHT_WORDS) {
+      if (!key(family).endsWith(' ' + word)) continue;
+      found = await fontsourceMeta(family.trim().slice(0, -word.length - 1));
+      only = weight;
+      break;
+    }
+    if (!found) return false;
+  }
+  const { id, meta } = found;
   const subset = meta.subsets?.includes('latin') ? 'latin' : meta.defSubset;
-  const weights = [400, 700].filter((w) => meta.weights?.includes(w));
+  const weights = only ? (meta.weights?.includes(only) ? [only] : []) : [400, 700].filter((w) => meta.weights?.includes(w));
   if (!weights.length && meta.weights?.length) weights.push(meta.weights[0]);
   let added = 0;
   for (const weight of weights) {
@@ -216,12 +269,13 @@ export async function fetchFromFontsource(family) {
         const res = await fetch(url);
         if (!res.ok) continue;
         let data = await res.arrayBuffer();
-        if (!parseFontNames(data).families.some((f) => key(f) === key(family))) {
-          const label = (weight >= 600 ? 'Bold' : 'Regular') + (style === 'italic' ? ' Italic' : '');
-          data = renameFont(data, meta.family, label.replace(/^Regular Italic$/, 'Italic'));
+        if (only || !parseFontNames(data).families.some((f) => key(f) === key(family))) {
+          const label = (!only && weight >= 600 ? 'Bold' : 'Regular') + (style === 'italic' ? ' Italic' : '');
+          data = renameFont(data, only ? family.trim() : meta.family, label.replace(/^Regular Italic$/, 'Italic'));
         }
         const names = parseFontNames(data);
-        await store.putFont({ id: `fontsource-${id}-${weight}-${style}`, file: `${id}-${weight}-${style}.ttf`, source: 'fontsource', ...names, data });
+        const slug = key(family).replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
+        await store.putFont({ id: `fontsource-${slug}-${weight}-${style}`, file: `${slug}-${weight}-${style}.ttf`, source: 'fontsource', ...names, data });
         added++;
       } catch { /* variante indisponible */ }
     }

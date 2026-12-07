@@ -70,7 +70,7 @@ dialog li.none { color: var(--muted); border: 0; }
 #bar button.accent { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 #draw-tools { display: flex; align-items: center; gap: .5rem; white-space: nowrap; }
 /* Pendant l'édition d'un dessin, seules les actions du dessin restent proposées. */
-body.drawing #bar .switch, body.drawing #btn-fonts, body.drawing #btn-pdf, body.drawing #btn-save { display: none; }
+body.drawing #bar .switch, body.drawing #btn-fonts, body.drawing #btn-pdf, body.drawing #btn-save, body.drawing #btn-more { display: none; }
 
 /* Interrupteur « Interface complète » */
 .switch { display: inline-flex; align-items: center; gap: .45rem; font-size: .88rem; color: var(--muted); white-space: nowrap; cursor: pointer; }
@@ -133,3 +133,11 @@ body.tools-on #tools { display: flex; }
   #bar button:not(.icon) { padding: 0 .55rem; }
   #bar #draw-tools .label { display: inline; }
 }
+
+#popover .menu { display: flex; flex-direction: column; gap: 2px; min-width: 15rem; }
+#popover .menu button { display: flex; align-items: center; gap: .6rem; border: 0; background: transparent; padding: .5rem .6rem; border-radius: 8px; text-align: left; }
+#popover .menu button:hover { background: var(--bg); }
+#popover .menu svg { flex: none; color: var(--muted); }
+#splash-actions { display: flex; gap: .5rem; justify-content: center; flex-wrap: wrap; }
+#bar #btn-more { margin-left: -.35rem; border-color: var(--border); }
+dialog p { margin: .4rem 0; }

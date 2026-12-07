@@ -20,6 +20,24 @@ Deux façons d'ouvrir un document :
   remet à sa place dans le document, « Abandonner » ne change rien. Le dessin
   voyage entre Writer et Draw sans passer par le presse-papiers du navigateur. Prévu pour un ordinateur ; environ 50 Mo sont
   téléchargés à la première ouverture, puis gardés en cache.
+  Les menus de l'interface complète sont en français.
+- **Google Drive** — un navigateur de fichiers (Mon Drive, partagés avec moi,
+  drives partagés, favoris, récents), avec recherche dans tout le Drive, tri,
+  et mémoire du dernier dossier. Chaque document a un **lien direct**
+  (`office.html?drive=…`) à mettre en favori. À l'enregistrement, l'outil
+  vérifie que le fichier n'a pas été modifié ailleurs depuis l'ouverture et
+  propose alors d'enregistrer une copie. Le menu à côté d'« Enregistrer »
+  permet d'enregistrer une copie, d'exporter le PDF dans le dossier du
+  document et de copier le lien direct. Si la session Google a expiré, la
+  reconnexion se fait dans un nouvel onglet sans perdre le travail.
+- **Polices** — les polices libres manquantes sont téléchargées
+  automatiquement. Pour les autres, créez dans votre Drive un dossier
+  **« Polices Retouche ODF »** (n'importe où) et déposez-y vos fichiers
+  `.ttf` / `.otf` : ils sont chargés sur tous vos appareils. Une police
+  importée depuis l'éditeur y est rangée automatiquement.
+- **Copie de secours** — le travail en cours est sauvegardé régulièrement
+  dans le navigateur ; si l'onglet est fermé ou plante, l'accueil propose de
+  le reprendre.
 - **Correction rapide** (`index.html`) — très léger, pensé pour le téléphone :
   le texte s'affiche paragraphe par paragraphe, on corrige une coquille, et
   seuls les caractères modifiés sont réécrits dans le fichier. La mise en page
@@ -80,6 +98,10 @@ Nécessitent Playwright, LibreOffice et poppler (`pdftotext`, `pdftoppm`).
 - `node test/run.mjs` — correction rapide : corrige des coquilles dans de vrais
   fichiers LibreOffice, puis vérifie avec LibreOffice que le texte est corrigé
   et que le reste du fichier est identique à l'octet près.
+- `node test/drive.mjs` — parcours Google Drive complet sur un faux Drive en
+  mémoire (aucun compte requis) : navigateur de fichiers, lien direct, polices
+  du dossier Drive, enregistrement, protection contre l'écrasement, copie, PDF,
+  copie de secours, session expirée.
 - `node test/draw.mjs` — dessins : ouverture dans Draw, abandon, aller-retour sans
   modification (page identique), modification reportée dans le document.
 - `node test/office.mjs [document] [--font police.ttf] [--ref reference.pdf]` —
