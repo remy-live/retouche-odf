@@ -37,6 +37,8 @@ function kind() {
   return 'writer';
 }
 
+const FILTERS = { odt: 'writer8', ott: 'writer8_template', odg: 'draw8', otg: 'draw8_template', odp: 'impress8', otp: 'impress8_template', ods: 'calc8' };
+
 /** Envoie une commande « .uno: » ; renvoie false si LibreOffice ne la propose pas ici. */
 function run(controller, command, params = []) {
   const url = zHT.transformUrl(command);
@@ -77,8 +79,12 @@ const handlers = {
   dispatch({ command }) {
     return { done: run(xModel.getCurrentController(), command) };
   },
-  save() {
-    xModel.store();
+  /** Écrit l'état actuel du document dans un fichier, au format d'origine. */
+  save({ path }) {
+    const filter = FILTERS[path.split('.').pop()];
+    if (!filter) throw new Error('Format de fichier non pris en charge pour l’enregistrement.');
+    xModel.storeToURL('file://' + path, [new css.beans.PropertyValue({ Name: 'FilterName', Value: filter })]);
+    xModel.setModified(false);
     return {};
   },
   pdf({ path }) {

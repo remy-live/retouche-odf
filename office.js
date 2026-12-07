@@ -20,6 +20,7 @@ const MIME = {
 
 let pending = null;      // document reçu de la page d'accueil
 let docPath = null;      // son emplacement dans le système de fichiers de LibreOffice
+let savePath = null;     // fichier dans lequel LibreOffice écrit à chaque enregistrement
 let helper = null;       // ZetaHelperMain une fois LibreOffice lancé
 let modified = false;
 let busy = false;
@@ -150,7 +151,7 @@ $('font-input').addEventListener('change', async (ev) => {
 $('btn-reload').addEventListener('click', async () => {
   try {
     if (helper && modified) {
-      await call('save');
+      await call('save', { path: savePath });
       pending.data = readDoc();
       pending.unsaved = true;
       await store.set('pending', pending);
@@ -239,6 +240,7 @@ async function openDocument(zHM) {
   splash('Ouverture du document…');
   const ext = (/\.(\w+)$/.exec(pending.name)?.[1] || 'odt').toLowerCase();
   docPath = '/tmp/document.' + ext;
+  savePath = '/tmp/enregistre.' + ext;
   window.FS.writeFile(docPath, new Uint8Array(pending.data));
   await call('load', { path: docPath });
   await call('ui', { full: $('full-ui').checked });
@@ -251,7 +253,7 @@ async function openDocument(zHM) {
   updateState();
 }
 
-const readDoc = () => window.FS.readFile(docPath).slice().buffer;
+const readDoc = () => window.FS.readFile(savePath).slice().buffer;
 
 // ---------- Interface épurée / complète, annulation, zoom ----------
 
@@ -301,7 +303,7 @@ $('btn-save').addEventListener('click', () => {
   }
   withBusy(async () => {
     await connected;
-    await call('save');
+    await call('save', { path: savePath });
     const data = readDoc();
     const ext = docPath.split('.').pop();
     const blob = new Blob([data], { type: MIME[ext] || 'application/octet-stream' });
