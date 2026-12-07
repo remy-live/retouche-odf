@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Retouche ODF</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- Accueil -->
+<main id="home">
+  <h1>Retouche ODF</h1>
+  <p class="lead">Corrigez une coquille dans un document LibreOffice (Writer, Draw, Impress) sans toucher à sa mise en page.</p>
+
+  <div class="actions">
+    <button id="btn-drive" class="primary">Ouvrir depuis Google Drive</button>
+    <button id="btn-local">Ouvrir un fichier de cet appareil</button>
+    <input id="file-input" type="file" accept=".odt,.odg,.odp,.ott,.otg,.otp" hidden>
+  </div>
+
+  <section id="drive-panel" hidden>
+    <input id="drive-search" type="search" placeholder="Rechercher un document par son nom…" autocomplete="off">
+    <p id="drive-status" class="muted"></p>
+    <ul id="drive-list"></ul>
+  </section>
+
+  <details id="settings">
+    <summary>Réglages Google Drive</summary>
+    <p>Pour ouvrir vos documents directement dans Drive, cette page a besoin d'un <em>identifiant client OAuth</em> Google (gratuit, à créer une seule fois). La marche à suivre est dans le fichier <code>README.md</code>.</p>
+    <label for="client-id">Identifiant client</label>
+    <input id="client-id" type="text" placeholder="xxxxxxxx.apps.googleusercontent.com" autocomplete="off" spellcheck="false">
+    <p class="muted">Il est conservé uniquement dans ce navigateur.</p>
+  </details>
+</main>
+
+<!-- Éditeur -->
+<div id="editor" hidden>
+  <header id="toolbar">
+    <div class="row">
+      <button id="btn-close" title="Fermer le document" aria-label="Fermer le document">←</button>
+      <strong id="doc-name"></strong>
+      <button id="btn-save" class="primary" disabled>Enregistrer</button>
+    </div>
+    <div class="row">
+      <input id="find" type="search" placeholder="Chercher un mot dans le document…" autocomplete="off">
+      <span id="count" class="muted"></span>
+    </div>
+  </header>
+  <main id="paragraphs"></main>
+</div>
+
+<div id="toast" role="status" hidden></div>
+
+<script src="vendor/jszip.min.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
