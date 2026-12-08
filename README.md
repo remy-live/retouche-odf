@@ -88,6 +88,8 @@ Essai local : `node test/serve.mjs`, puis <http://localhost:8000>.
 
 ## Connexion à Google Drive (à faire une fois)
 
+Sur le site d'origine (`remy-live.github.io/retouche-odf`), il n'y a rien à régler : l'identifiant Google est intégré, il suffit de cliquer sur « Connecter Google Drive ». Tant que l'application Google est en mode « test », seules les adresses ajoutées comme utilisateurs test dans la console Google peuvent se connecter. La marche à suivre ci-dessous ne concerne qu'une copie du site hébergée à une autre adresse.
+
 1. Sur <https://console.cloud.google.com/>, créer un projet.
 2. *API et services → Bibliothèque* : activer **Google Drive API**.
 3. *Écran de consentement OAuth* : type **Externe**, et ajouter votre adresse

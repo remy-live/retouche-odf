@@ -20,7 +20,11 @@ function stored() {
 }
 
 export const isConnected = () => !!stored();
-export const clientId = () => (localStorage.getItem('googleClientId') || '').trim();
+// Identifiant de l'application auprès de Google. Ce n'est pas un secret : il n'est accepté que
+// depuis l'adresse du site déclarée dans la console Google. Une copie du site hébergée ailleurs
+// doit utiliser le sien (réglages avancés de l'accueil).
+const DEFAULT_CLIENT_ID = '621477534030-09tlg65pobie8c5hokq33hpasi7cvnf9.apps.googleusercontent.com';
+export const clientId = () => (localStorage.getItem('googleClientId') || '').trim() || DEFAULT_CLIENT_ID;
 
 function authUrl(mode) {
   const state = mode + ':' + crypto.randomUUID();

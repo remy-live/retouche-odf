@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Retouche ODF</title>
-<link rel="stylesheet" href="style.css?v=1796712860">
+<link rel="stylesheet" href="style.css?v=1796715210">
 </head>
 <body>
 
@@ -19,11 +19,10 @@
       <p id="drive-state" class="muted"></p>
       <button id="btn-drive">Connecter Google Drive</button>
       <details id="settings">
-        <summary>Réglages Google Drive</summary>
-        <p>Pour ouvrir vos documents dans Drive, cette page a besoin d'un <em>identifiant client OAuth</em> Google (gratuit, à créer une seule fois, voir <code>README.md</code>).</p>
-        <label for="client-id">Identifiant client</label>
-        <input id="client-id" type="text" placeholder="xxxxxxxx.apps.googleusercontent.com" autocomplete="off" spellcheck="false">
-        <p class="muted">Il est conservé uniquement dans ce navigateur.</p>
+        <summary>Réglages avancés</summary>
+        <p>Le site utilise son propre identifiant Google. Une copie du site hébergée à une autre adresse doit indiquer le sien ici (voir <code>README.md</code>).</p>
+        <label for="client-id">Identifiant client OAuth (facultatif)</label>
+        <input id="client-id" type="text" placeholder="identifiant du site par défaut" autocomplete="off" spellcheck="false">
       </details>
     </div>
   </nav>
@@ -108,6 +107,6 @@
 
 <script src="coi-serviceworker.min.js"></script>
 <script src="vendor/jszip.min.js"></script>
-<script type="module" src="app.js?v=1796712860"></script>
+<script type="module" src="app.js?v=1796715210"></script>
 </body>
 </html>
