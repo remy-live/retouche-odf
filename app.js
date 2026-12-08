@@ -324,10 +324,24 @@ async function newTarget() {
 
 // Sans isolation de la page (téléphone), LibreOffice ne peut pas tourner : pas de création possible.
 const canRunOffice = () => window.crossOriginIsolated !== false;
-const NEEDS_COMPUTER = "Créer un document demande l'éditeur complet, qui ne fonctionne pas sur cet appareil : utilisez un ordinateur. Ici, vous pouvez corriger un document existant en « Correction rapide ».";
+
+/** Nouveau document dans l'éditeur léger (téléphone) : texte seulement. */
+async function newQuickDocument(ext, template) {
+  if (ext !== 'odt') return toast("Sur cet appareil, seuls les textes peuvent être créés : dessins, classeurs et présentations demandent un ordinateur.", true);
+  try {
+    const target = await newTarget();
+    if (template) {
+      const name = template.name.replace(/\.ott$/i, '.odt');
+      return await openDocument(await drive.download(template.id), { name, source: 'new', target }, true);
+    }
+    const blank = await fetch('vendor/vierge.odt');
+    if (!blank.ok) throw new Error('Modèle de document vierge introuvable.');
+    await openDocument(await blank.arrayBuffer(), { name: 'Sans titre.odt', source: 'new', target, blank: true }, true);
+  } catch (e) { fail(e); }
+}
 
 async function newDocument(ext, template = null) {
-  if (!canRunOffice()) return toast(NEEDS_COMPUTER, true);
+  if (!canRunOffice() || editorMode() === 'quick') return newQuickDocument(ext, template);
   try {
     const data = template ? await drive.download(template.id) : null;
     const name = template ? template.name.replace(/\.ot(\w)$/i, '.od$1') : 'Sans titre.' + ext;
@@ -338,7 +352,6 @@ async function newDocument(ext, template = null) {
 }
 
 async function chooseTemplate() {
-  if (!canRunOffice()) return toast(NEEDS_COMPUTER, true);
   const dialog = $('templates-dialog'), list = $('templates-list'), text = $('templates-text');
   list.replaceChildren();
   dialog.showModal();
@@ -369,7 +382,7 @@ function card(ext, title, sub, action, badge = '') {
   b.addEventListener('click', action);
   return b;
 }
-if (!canRunOffice()) { $('new-cards').classList.add('unavailable'); $('new-cards').insertAdjacentHTML('beforebegin', '<p class="muted">Indisponible sur cet appareil : la création de documents demande un ordinateur.</p>'); }
+if (!canRunOffice()) $('new-cards').insertAdjacentHTML('beforebegin', '<p class="muted">Sur cet appareil, les nouveaux documents s’ouvrent dans l’éditeur léger (texte seulement).</p>');
 $('new-cards').replaceChildren(...NEW_CHOICES.map((c) => { const b = card(c.ext, c.title, c.sub, c.action); b.dataset.new = c.ext; return b; }));
 
 // Bouton « Nouveau » : le même choix, en menu.
@@ -468,15 +481,15 @@ for (const input of modeInputs) {
 }
 const editorMode = () => modeInputs.find((i) => i.checked)?.value || defaultMode;
 
-async function openDocument(data, meta) {
-  if (editorMode() !== 'quick') {
+async function openDocument(data, meta, forceQuick = false) {
+  if (!forceQuick && editorMode() !== 'quick') {
     applyMode(editorMode());
     await store.set('pending', { ...meta, data, unsaved: false });
     sessionStorage.setItem('handoff', '1');
     location.href = 'office.html';
     return;
   }
-  const doc = await OdfDocument.open(data);
+  const doc = meta.blank ? await OdfDocument.blank(data) : await OdfDocument.open(data);
   current = { doc, ...meta };
   if (meta.source === 'drive') store.addHistory({ source: 'drive', id: meta.driveId, name: meta.name }).catch(() => {});
   else if (meta.handle) store.addHistory({ source: 'local', name: meta.name, handle: meta.handle }).catch(() => {});
@@ -505,11 +518,11 @@ window.addEventListener('beforeunload', (ev) => {
 
 function updateStatus() {
   const n = current.doc.modifiedCount;
-  $('btn-save').disabled = !n || saving;
+  $('btn-save').disabled = (!n && current.source !== 'new') || saving;
   $('btn-save').textContent = saving ? 'Enregistrement…'
-    : current.source === 'drive' ? 'Enregistrer dans Drive'
+    : current.source === 'drive' || (current.source === 'new' && current.target?.kind === 'drive') ? 'Enregistrer dans Drive'
     : current.handle ? 'Enregistrer' : 'Télécharger';
-  $('count').textContent = n ? n + (n > 1 ? ' corrections' : ' correction') : '';
+  $('count').textContent = n && !current.doc.isNew ? n + (n > 1 ? ' corrections' : ' correction') : '';
 }
 
 /** Remplit un bloc de paragraphe (mode lecture), en surlignant le mot cherché. */
@@ -549,7 +562,13 @@ function fillView(div, para, needle) {
     } else buffer += item.ch === '\t' ? '\t' : item.ch;
   }
   flush();
-  div.classList.toggle('modified', para.modified);
+  div.classList.toggle('modified', !current?.doc.isNew && (para.modified || !!para.added));
+  if (!para.items.length) {
+    const hintText = document.createElement('span');
+    hintText.className = 'opaque';
+    hintText.textContent = para.placeholder || (para.kind === 'h' ? 'Titre vide — touchez pour écrire' : 'Paragraphe vide — touchez pour écrire');
+    div.append(hintText);
+  }
 }
 
 function startEditing(div, para) {
@@ -578,6 +597,41 @@ function startEditing(div, para) {
   ok.className = 'primary';
   hint.append(help, spacer, reset, cancel, ok);
 
+  // Ajout et suppression de paragraphes.
+  const more = document.createElement('div');
+  more.className = 'hint';
+  const { doc } = current;
+  const adders = doc.prototypes
+    ? [['＋ Texte', 'text'], ['＋ Titre de partie', 'h1'], ['＋ Sous-partie', 'h2']]
+    : [['＋ Paragraphe', '']];
+  const addAfter = (kind) => {
+    finish(area.value);
+    const added = doc.addAfter(para, kind);
+    render();
+    if (added._div) startEditing(added._div, added);
+  };
+  for (const [label, kind] of adders) {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.addEventListener('pointerdown', (ev) => { ev.preventDefault(); addAfter(kind); });
+    more.append(b);
+  }
+  if (doc.canRemove(para)) {
+    const gap = document.createElement('span');
+    gap.className = 'spacer';
+    const del = document.createElement('button');
+    del.textContent = 'Supprimer le paragraphe';
+    del.className = 'danger';
+    del.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      if (area.value.trim() && !confirm('Supprimer ce paragraphe et son texte ?')) return;
+      done = true;
+      try { doc.remove(para); } catch (e) { fail(e); }
+      render();
+    });
+    more.append(gap, del);
+  }
+
   let done = false;
   const finish = (text) => {
     if (done) return;
@@ -597,10 +651,17 @@ function startEditing(div, para) {
   area.addEventListener('blur', () => finish(area.value));
   area.addEventListener('keydown', (ev) => {
     if (ev.key === 'Escape') { ev.preventDefault(); finish(null); }
-    else if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); finish(area.value); }
+    else if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
+      ev.preventDefault();
+      // Dans un nouveau document, Entrée enchaîne sur le paragraphe suivant, comme dans un traitement de texte.
+      const next = doc.paragraphs[doc.paragraphs.indexOf(para) + 1];
+      if (!doc.isNew || !area.value.trim()) finish(area.value);
+      else if (next && !next.text && next._div) { finish(area.value); startEditing(next._div, next); } // paragraphe vide déjà là
+      else addAfter('text');
+    }
   });
 
-  div.replaceChildren(area, hint);
+  div.replaceChildren(area, hint, more);
   fit();
   area.focus();
 }
@@ -621,8 +682,10 @@ function render() {
       }
     }
     const div = document.createElement('div');
-    div.className = 'para' + (para.kind === 'h' ? ' h h' + Math.min(para.level, 3) : '');
+    const isTitle = para.el.getAttribute('text:style-name') === 'Title';
+    div.className = 'para' + (isTitle ? ' h title' : para.kind === 'h' ? ' h h' + Math.min(para.level, 3) : '');
     fillView(div, para, needle);
+    para._div = div;
     div.addEventListener('click', () => startEditing(div, para));
     nodes.push(div);
     shown++;
@@ -653,6 +716,13 @@ function downloadBlob(blob, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 
+/** Les corrections enregistrées deviennent le nouvel état de référence. */
+function finishSave(doc) {
+  for (const p of doc.paragraphs) { p.original = p.text; p.modified = false; p.added = false; }
+  doc.structural = 0;
+  render();
+}
+
 $('btn-save').addEventListener('click', async () => {
   if (saving) return;
   saving = true;
@@ -663,6 +733,27 @@ $('btn-save').addEventListener('click', async () => {
     if (current.source === 'drive' && !drive.isConnected()) {
       toast('Connexion à Google dans un nouvel onglet…');
       await drive.connectInNewTab();
+    }
+    if (current.source === 'new') {
+      let name = prompt('Nom du document :', current.name);
+      if (!name || !name.trim()) return;
+      name = name.trim().replace(/(\.odt)?$/i, '.odt');
+      const blob = await doc.save();
+      if (current.target?.kind === 'drive') {
+        if (!drive.isConnected()) { toast('Connexion à Google dans un nouvel onglet…'); await drive.connectInNewTab(); }
+        const info = await drive.create(name, current.target.parent, blob);
+        Object.assign(current, { source: 'drive', driveId: info.id, name: info.name, rev: info.headRevisionId || info.modifiedTime });
+        store.addHistory({ source: 'drive', id: info.id, name: info.name }).catch(() => {});
+        toast('Enregistré dans Google Drive.');
+      } else {
+        downloadBlob(blob, name);
+        Object.assign(current, { source: 'local', name });
+        toast('Document téléchargé.');
+      }
+      $('doc-name').textContent = current.name;
+      doc.isNew = false;
+      finishSave(doc);
+      return;
     }
     const blob = await doc.save();
     if (current.source === 'drive') {
@@ -681,9 +772,7 @@ $('btn-save').addEventListener('click', async () => {
       downloadBlob(blob, current.name);
       toast('Fichier corrigé téléchargé.');
     }
-    // Les corrections enregistrées deviennent le nouvel état de référence.
-    for (const p of doc.paragraphs) { p.original = p.text; p.modified = false; }
-    render();
+    finishSave(doc);
   } catch (e) { fail(e); }
   finally { saving = false; if (current) updateStatus(); }
 });

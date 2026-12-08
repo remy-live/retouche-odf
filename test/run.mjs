@@ -6,6 +6,7 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 import { createServer } from 'node:http';
 import { readFile, mkdtemp, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -111,6 +112,56 @@ await page.setViewportSize({ width: 390, height: 800 });
 await page.locator('.para', { hasText: 'structure' }).click();
 await page.screenshot({ path: path.join(out, 'mobile.png') });
 console.log('capture :', path.join(out, 'mobile.png'));
+
+// 5. Lignes en trop : suppression et ajout de paragraphes dans un document existant.
+await page.locator('.para.editing textarea').press('Escape');
+const countBefore = await page.locator('.para').count();
+await page.locator('.para', { hasText: 'Paragraphe intact' }).click();
+await page.locator('.para.editing button', { hasText: 'Paragraphe' }).first().dispatchEvent('pointerdown');
+await page.locator('.para.editing textarea').fill('Ligne ajoutée');
+await page.locator('.para.editing textarea').press('Enter');
+check(await page.locator('.para').count() === countBefore + 1, 'paragraphe ajouté');
+page.once('dialog', (d) => d.accept());
+await page.locator('.para', { hasText: 'Ligne un' }).click();
+await page.locator('.para.editing button', { hasText: 'Supprimer' }).dispatchEvent('pointerdown');
+check(await page.locator('.para').count() === countBefore, 'paragraphe supprimé');
+{
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#btn-save')]);
+  const file = path.join(out, 'structure.odt');
+  await download.saveAs(file);
+  execFileSync('soffice', ['--headless', '--convert-to', 'txt:Text (encoded):UTF8', '--outdir', out, file], { stdio: 'ignore' });
+  const text = readFileSync(path.join(out, 'structure.txt'), 'utf8');
+  check(text.includes('Ligne ajoutée') && !text.includes('Ligne un') && text.includes('Paragraphe intact'), 'LibreOffice relit le document : ajout et suppression présents');
+}
+
+// 6. Nouveau document dans l'éditeur léger (cas du téléphone).
+await page.goto(url);
+await page.click('.segmented label:has(input[value="quick"])');
+page.on('dialog', (d) => d.accept(d.type() === 'prompt' ? 'Ma fiche' : undefined));
+await page.click('#new-cards [data-new="odt"]');
+await page.waitForSelector('.para');
+check(await page.locator('.para').count() === 2, 'nouveau document : un titre et un paragraphe vides');
+await page.locator('.para').first().click();
+await page.locator('.para.editing textarea').fill('Les fractions');
+await page.locator('.para.editing textarea').press('Enter');   // enchaîne sur un paragraphe de texte
+await page.locator('.para.editing textarea').fill('Premier paragraphe.');
+await page.locator('.para.editing button', { hasText: 'Titre de partie' }).dispatchEvent('pointerdown');
+await page.locator('.para.editing textarea').fill('Exercices');
+await page.locator('.para.editing textarea').press('Enter');
+await page.locator('.para.editing textarea').fill('Calcule 1/2 + 1/4.');
+await page.locator('.para.editing button', { hasText: 'OK' }).dispatchEvent('pointerdown');
+await page.screenshot({ path: path.join(out, 'nouveau-mobile.png') });
+{
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#btn-save')]);
+  check(download.suggestedFilename() === 'Ma fiche.odt', 'nouveau document nommé à l\'enregistrement (' + download.suggestedFilename() + ')');
+  const file = path.join(out, 'nouveau.odt');
+  await download.saveAs(file);
+  execFileSync('soffice', ['--headless', '--convert-to', 'txt:Text (encoded):UTF8', '--outdir', out, file], { stdio: 'ignore' });
+  const text = readFileSync(path.join(out, 'nouveau.txt'), 'utf8');
+  check(/Les fractions\s+Premier paragraphe\.\s+Exercices\s+Calcule 1\/2 \+ 1\/4\./.test(text) && !text.includes('Sous-partie'), 'LibreOffice relit le nouveau document, dans l\'ordre');
+  const xml = execFileSync('unzip', ['-p', file, 'content.xml']).toString();
+  check(xml.includes('text:style-name="Title">Les fractions') && /<text:h text:style-name="Heading_20_1"[^>]*>Exercices/.test(xml), 'titre et titre de partie portent les bons styles');
+}
 
 await browser.close();
 server.close();

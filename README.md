@@ -46,6 +46,10 @@ Deux façons d'ouvrir un document :
 - **Copie de secours** — le travail en cours est sauvegardé régulièrement
   dans le navigateur ; si l'onglet est fermé ou plante, l'accueil propose de
   le reprendre.
+- **Sur téléphone** — l'éditeur complet ne peut pas y tourner ; « Nouveau »
+  ouvre alors l'éditeur léger avec un texte vierge (titre, titres de partie,
+  paragraphes). L'éditeur léger sait aussi ajouter et supprimer des
+  paragraphes dans un document existant.
 - **Correction rapide** (`index.html`) — très léger, pensé pour le téléphone :
   le texte s'affiche paragraphe par paragraphe, on corrige une coquille, et
   seuls les caractères modifiés sont réécrits dans le fichier. La mise en page

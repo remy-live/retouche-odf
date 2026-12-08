@@ -259,7 +259,61 @@ export class OdfDocument {
     return doc;
   }
 
-  get modifiedCount() { return this.paragraphs.filter((p) => p.modified).length; }
+  get modifiedCount() { return this.paragraphs.filter((p) => p.modified).length + (this.structural || 0); }
+
+  /** Document texte vierge, à partir du modèle fourni avec l'outil : un titre et un paragraphe
+   *  vides, et les styles « titre de partie » / « sous-partie » prêts à servir. */
+  static async blank(data) {
+    const doc = await OdfDocument.open(data);
+    const [title, h1, h2, body] = doc.paragraphs;
+    doc.prototypes = { title: title.el, h1: h1.el, h2: h2.el, text: body.el };
+    for (const p of [h1, h2]) { p.el.remove(); doc.paragraphs.splice(doc.paragraphs.indexOf(p), 1); }
+    for (const p of [title, body]) { p.setText(''); p.original = ''; p.modified = false; }
+    title.placeholder = 'Titre du document';
+    doc.isNew = true;
+    return doc;
+  }
+
+  /** Ajoute un paragraphe vide après celui-ci. kind : title | h1 | h2 | text pour un nouveau
+   *  document ; sinon le nouveau paragraphe reprend le style de son voisin. */
+  addAfter(para, kind = '') {
+    const model = (kind && this.prototypes?.[kind]) || para.el;
+    const el = model.cloneNode(false);
+    el.removeAttribute('xml:id');
+    const item = para.el.parentNode;
+    if (isText(item, 'list-item') && item.lastElementChild === para.el && model === para.el) {
+      // Dans une liste : un nouvel élément de liste (une nouvelle puce).
+      const next = item.cloneNode(false);
+      next.removeAttribute('xml:id');
+      next.append(el);
+      item.after(next);
+    } else para.el.after(el);
+    const added = new Paragraph(el, para.part, describe(el, para.part.name) || { kind: 'p', level: 0, tags: [], group: para.group });
+    added.added = true;
+    this.paragraphs.splice(this.paragraphs.indexOf(para) + 1, 0, added);
+    para.part.dirty = true;
+    this.structural = (this.structural || 0) + 1;
+    return added;
+  }
+
+  /** Un paragraphe peut être supprimé s'il ne contient que du texte et n'est pas seul dans son cadre. */
+  canRemove(para) {
+    if (para.items.some((it) => it.opaque) || this.paragraphs.length < 2) return false;
+    const parent = para.el.parentNode;
+    if (isText(parent, 'list-item')) return true;
+    // Une cellule de tableau, une forme ou un en-tête doit garder au moins un paragraphe.
+    return [...parent.children].filter((c) => isText(c, 'p') || isText(c, 'h')).length > 1 || parent.localName === 'text';
+  }
+
+  remove(para) {
+    if (!this.canRemove(para)) throw new Error('Ce paragraphe ne peut pas être supprimé ici.');
+    const parent = para.el.parentNode;
+    para.el.remove();
+    if (isText(parent, 'list-item') && !parent.children.length) parent.remove();
+    this.paragraphs.splice(this.paragraphs.indexOf(para), 1);
+    para.part.dirty = true;
+    this.structural = (this.structural || 0) + 1;
+  }
 
   /** Reconstruit le fichier. Seules les parties XML modifiées sont réécrites. */
   async save() {

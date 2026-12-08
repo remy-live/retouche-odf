@@ -208,3 +208,7 @@ dialog h2 { font-size: 1.05rem; margin: 0 0 .5rem; }
 #toast.error { background: var(--danger); color: var(--bg); }
 
 .cards.unavailable { opacity: .45; }
+
+.para .hint { flex-wrap: wrap; }
+.para .hint button.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, var(--border)); }
+.para.title { font-size: 1.6rem; }
