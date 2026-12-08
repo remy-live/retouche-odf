@@ -350,6 +350,11 @@ async function start() {
       + (quick ? 'Vous pouvez corriger le texte de ce document avec la correction rapide, ou ' : 'Vous pouvez ')
       + "ouvrir cette page sur un ordinateur (Chrome, Edge ou Firefox).", 'home');
     $('btn-quick').hidden = !quick;
+    // Diagnostic, pour comprendre ce qui manque sur cet appareil.
+    const sw = 'serviceWorker' in navigator;
+    $('splash-detail').textContent = 'Diagnostic : service worker ' + (sw ? (navigator.serviceWorker.controller ? 'actif' : 'présent mais inactif') : 'absent')
+      + ' · mémoire partagée ' + (typeof SharedArrayBuffer === 'undefined' ? 'indisponible' : 'disponible')
+      + ' · ' + (navigator.userAgent.match(/(CriOS|FxiOS|EdgiOS|Version)\/[\d.]+/)?.[0] || 'navigateur inconnu');
     return;
   }
   splash('Chargement de LibreOffice…', 'La première fois, environ 50 Mo sont téléchargés ; les fois suivantes, le démarrage prend quelques secondes.');
