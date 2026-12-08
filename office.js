@@ -368,7 +368,9 @@ async function start() {
     const sw = 'serviceWorker' in navigator;
     $('splash-detail').textContent = 'Diagnostic : service worker ' + (sw ? (navigator.serviceWorker.controller ? 'actif' : 'présent mais inactif') : 'absent')
       + ' · mémoire partagée ' + (typeof SharedArrayBuffer === 'undefined' ? 'indisponible' : 'disponible')
-      + ' · ' + (navigator.userAgent.match(/(CriOS|FxiOS|EdgiOS|Version)\/[\d.]+/)?.[0] || 'navigateur inconnu');
+      + ' · ' + (navigator.userAgent.match(/(CriOS|FxiOS|EdgiOS|Version)\/[\d.]+/)?.[0] || 'navigateur inconnu')
+      + ' · essai ' + (sessionStorage.getItem('coiRetry') ? 'refait' : 'unique')
+      + ' · version ' + (document.querySelector('script[src*="office.js"]')?.src.split('v=')[1] || '?');
     return;
   }
   splash('Chargement de LibreOffice…', 'La première fois, environ 50 Mo sont téléchargés ; les fois suivantes, le démarrage prend quelques secondes.');
