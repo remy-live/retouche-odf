@@ -206,3 +206,5 @@ dialog h2 { font-size: 1.05rem; margin: 0 0 .5rem; }
   z-index: 10;
 }
 #toast.error { background: var(--danger); color: var(--bg); }
+
+.cards.unavailable { opacity: .45; }

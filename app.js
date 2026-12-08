@@ -322,7 +322,12 @@ async function newTarget() {
   return drive.isConnected() ? { kind: 'drive', parent: '' } : null;
 }
 
+// Sans isolation de la page (téléphone), LibreOffice ne peut pas tourner : pas de création possible.
+const canRunOffice = () => window.crossOriginIsolated !== false;
+const NEEDS_COMPUTER = "Créer un document demande l'éditeur complet, qui ne fonctionne pas sur cet appareil : utilisez un ordinateur. Ici, vous pouvez corriger un document existant en « Correction rapide ».";
+
 async function newDocument(ext, template = null) {
+  if (!canRunOffice()) return toast(NEEDS_COMPUTER, true);
   try {
     const data = template ? await drive.download(template.id) : null;
     const name = template ? template.name.replace(/\.ot(\w)$/i, '.od$1') : 'Sans titre.' + ext;
@@ -333,6 +338,7 @@ async function newDocument(ext, template = null) {
 }
 
 async function chooseTemplate() {
+  if (!canRunOffice()) return toast(NEEDS_COMPUTER, true);
   const dialog = $('templates-dialog'), list = $('templates-list'), text = $('templates-text');
   list.replaceChildren();
   dialog.showModal();
@@ -363,6 +369,7 @@ function card(ext, title, sub, action, badge = '') {
   b.addEventListener('click', action);
   return b;
 }
+if (!canRunOffice()) { $('new-cards').classList.add('unavailable'); $('new-cards').insertAdjacentHTML('beforebegin', '<p class="muted">Indisponible sur cet appareil : la création de documents demande un ordinateur.</p>'); }
 $('new-cards').replaceChildren(...NEW_CHOICES.map((c) => { const b = card(c.ext, c.title, c.sub, c.action); b.dataset.new = c.ext; return b; }));
 
 // Bouton « Nouveau » : le même choix, en menu.
