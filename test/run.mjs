@@ -40,7 +40,7 @@ async function edit(find, replace) {
 async function roundTrip(fixture, edits, expected, unexpected) {
   console.log(fixture);
   await page.goto(url);
-  await page.check('input[name="mode"][value="quick"]');
+  await page.click('.segmented label:has(input[value="quick"])');
   await page.setInputFiles('#file-input', path.join(root, 'test/fixtures', fixture));
   await page.waitForSelector('.para');
   for (const [a, b] of edits) await edit(a, b);
@@ -92,7 +92,7 @@ await roundTrip('schema.odg', [['magmatiqe', 'magmatique'], ['shématique', 'sch
 
 // 3. La mise en forme autour de la correction est conservée (le gras reste un seul passage).
 await page.goto(url);
-await page.check('input[name="mode"][value="quick"]');
+await page.click('.segmented label:has(input[value="quick"])');
 await page.setInputFiles('#file-input', path.join(out, 'cours.odt'));
 await page.waitForSelector('.para');
 const spans = await page.evaluate(() => {

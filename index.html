@@ -5,67 +5,90 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Retouche ODF</title>
-<link rel="stylesheet" href="style.css?v=1796707370">
+<link rel="stylesheet" href="style.css?v=1796707815">
 </head>
 <body>
 
 <!-- Accueil -->
-<main id="home">
-  <h1>Retouche ODF</h1>
-  <p class="lead">Ouvrez et modifiez vos documents LibreOffice (Writer, Draw, Impress, Calc) depuis le navigateur.</p>
-
-  <fieldset class="modes">
-    <legend>Ouvrir avec</legend>
-    <label><input type="radio" name="mode" value="full"> <span><strong>Éditeur complet</strong> – le vrai LibreOffice dans le navigateur : rendu identique, texte, tableaux et dessins modifiables. Pour ordinateur.</span></label>
-    <label><input type="radio" name="mode" value="quick"> <span><strong>Correction rapide</strong> – léger, pour corriger une coquille depuis un téléphone. Texte seulement, mise en page préservée.</span></label>
-  </fieldset>
-
-  <div class="actions">
-    <button id="btn-drive" class="primary">Ouvrir depuis Google Drive</button>
-    <button id="btn-local">Ouvrir un fichier de cet appareil</button>
-    <input id="file-input" type="file" accept=".odt,.odg,.odp,.ods,.ott,.otg,.otp" hidden>
-  </div>
-
-  <section id="recovery" class="notice" hidden>
-    <p><strong>Travail non enregistré retrouvé</strong><br><span id="recovery-text"></span></p>
-    <div class="row"><button id="btn-recover" class="primary">Reprendre</button><button id="btn-discard">Supprimer</button></div>
-  </section>
-
-  <section id="recent-panel" hidden>
-    <h2>Derniers documents ouverts</h2>
-    <ul id="recent-list" class="files"></ul>
-  </section>
-
-  <section id="drive-panel" hidden>
-    <nav id="drive-views" class="tabs" aria-label="Emplacements Google Drive">
-      <button data-view="root" class="on">Mon Drive</button>
-      <button data-view="shared">Partagés avec moi</button>
-      <button data-view="drives">Drives partagés</button>
-      <button data-view="starred">Favoris</button>
-      <button data-view="recent">Récents</button>
-    </nav>
-    <div class="row">
-      <input id="drive-search" type="search" placeholder="Rechercher dans tout le Drive…" autocomplete="off">
-      <select id="drive-sort" aria-label="Tri">
-        <option value="name">Par nom</option>
-        <option value="date">Par date</option>
-      </select>
+<div id="home" class="shell">
+  <nav id="side" aria-label="Emplacements">
+    <div class="brand"><span class="logo" data-icon="doc"></span><strong>Retouche ODF</strong></div>
+    <button id="btn-new" class="primary big" data-icon="plus">Nouveau</button>
+    <div id="places"></div>
+    <div class="side-foot">
+      <p id="drive-state" class="muted"></p>
+      <button id="btn-drive">Connecter Google Drive</button>
+      <details id="settings">
+        <summary>Réglages Google Drive</summary>
+        <p>Pour ouvrir vos documents dans Drive, cette page a besoin d'un <em>identifiant client OAuth</em> Google (gratuit, à créer une seule fois, voir <code>README.md</code>).</p>
+        <label for="client-id">Identifiant client</label>
+        <input id="client-id" type="text" placeholder="xxxxxxxx.apps.googleusercontent.com" autocomplete="off" spellcheck="false">
+        <p class="muted">Il est conservé uniquement dans ce navigateur.</p>
+      </details>
     </div>
-    <nav id="drive-path" class="crumbs" aria-label="Dossier courant"></nav>
-    <p id="drive-status" class="muted"></p>
-    <ul id="drive-list" class="files"></ul>
-  </section>
+  </nav>
 
-  <details id="settings">
-    <summary>Réglages Google Drive</summary>
-    <p>Pour ouvrir vos documents directement dans Drive, cette page a besoin d'un <em>identifiant client OAuth</em> Google (gratuit, à créer une seule fois). La marche à suivre est dans le fichier <code>README.md</code>.</p>
-    <label for="client-id">Identifiant client</label>
-    <input id="client-id" type="text" placeholder="xxxxxxxx.apps.googleusercontent.com" autocomplete="off" spellcheck="false">
-    <p class="muted">Il est conservé uniquement dans ce navigateur.</p>
-  </details>
-</main>
+  <main id="content">
+    <div class="topbar">
+      <label class="search"><span data-icon="search"></span><input id="drive-search" type="search" placeholder="Rechercher dans l'ordinateur et le Drive…" autocomplete="off" aria-label="Rechercher"></label>
+      <fieldset class="segmented" title="Façon d'ouvrir les documents">
+        <legend class="sr">Ouvrir avec</legend>
+        <label><input type="radio" name="mode" value="simple"><span>Interface épurée</span></label>
+        <label><input type="radio" name="mode" value="full"><span>Interface complète</span></label>
+        <label><input type="radio" name="mode" value="quick"><span>Correction rapide</span></label>
+      </fieldset>
+    </div>
 
-<!-- Éditeur -->
+    <section id="recovery" class="notice" hidden>
+      <p><strong>Travail non enregistré retrouvé</strong><br><span id="recovery-text"></span></p>
+      <div class="row"><button id="btn-recover" class="primary">Reprendre</button><button id="btn-discard">Supprimer</button></div>
+    </section>
+
+    <div id="view-home">
+      <section>
+        <h2>Nouveau document</h2>
+        <div id="new-cards" class="cards"></div>
+      </section>
+      <section id="recent-panel">
+        <h2>Historique <span class="muted">derniers documents ouverts, tous emplacements confondus</span></h2>
+        <p id="recent-empty" class="muted">Les documents que vous ouvrirez apparaîtront ici.</p>
+        <div id="recent-list" class="cards wide"></div>
+      </section>
+    </div>
+
+    <div id="view-browser" hidden>
+      <div class="browser-bar">
+        <button id="nav-back" class="icon" title="Emplacement précédent" aria-label="Emplacement précédent" data-icon="back"></button>
+        <button id="nav-forward" class="icon" title="Emplacement suivant" aria-label="Emplacement suivant" data-icon="forward"></button>
+        <nav id="drive-path" class="crumbs" aria-label="Dossier courant"></nav>
+        <button id="btn-open-file" hidden>Ouvrir un fichier…</button>
+        <button id="btn-forget" hidden>Retirer ce dossier</button>
+        <select id="drive-sort" aria-label="Tri">
+          <option value="name">Trier : nom</option>
+          <option value="date">Trier : date</option>
+        </select>
+      </div>
+      <p id="drive-status" class="muted"></p>
+      <button id="btn-allow" class="primary" hidden>Autoriser l'accès à ce dossier</button>
+      <div class="table">
+        <div class="thead" aria-hidden="true"><span>Nom</span><span>Modifié</span><span>Type</span></div>
+        <ul id="drive-list" class="files"></ul>
+      </div>
+    </div>
+  </main>
+  <input id="file-input" type="file" accept=".odt,.odg,.odp,.ods,.ott,.otg,.otp" hidden>
+</div>
+
+<div id="menu" class="menu" hidden></div>
+
+<dialog id="templates-dialog">
+  <h2>Nouveau document depuis un modèle</h2>
+  <p id="templates-text" class="muted"></p>
+  <ul id="templates-list" class="files"></ul>
+  <div class="row end"><button id="btn-templates-close">Fermer</button></div>
+</dialog>
+
+<!-- Éditeur de correction rapide -->
 <div id="editor" hidden>
   <header id="toolbar">
     <div class="row">
@@ -85,6 +108,6 @@
 
 <script src="coi-serviceworker.min.js"></script>
 <script src="vendor/jszip.min.js"></script>
-<script type="module" src="app.js?v=1796707370"></script>
+<script type="module" src="app.js?v=1796707815"></script>
 </body>
 </html>

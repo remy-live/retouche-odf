@@ -112,7 +112,7 @@ function updateState() {
   $('btn-draw').hidden = !(helper && docKind === 'writer' && shapeSelected && !drawing);
   $('draw-tools').hidden = !drawing;
   document.body.classList.toggle('drawing', drawing);
-  $('btn-save').querySelector('.label').textContent = pending?.source === 'drive' ? 'Enregistrer dans Drive'
+  $('btn-save').querySelector('.label').textContent = pending?.source === 'drive' || (pending?.source === 'new' && pending.target?.kind === 'drive') ? 'Enregistrer dans Drive'
     : pending?.handle ? 'Enregistrer' : 'Télécharger';
 }
 
@@ -287,6 +287,13 @@ async function resolvePending() {
 $('btn-connect').addEventListener('click', () => drive.connectByRedirect(location.href));
 $('btn-home').addEventListener('click', () => { location.href = './'; });
 
+/** Inscrit le document dans l'historique de l'accueil. */
+function remember() {
+  const entry = pending.source === 'drive' ? { source: 'drive', id: pending.driveId, name: pending.name }
+    : pending.handle ? { source: 'local', name: pending.name, handle: pending.handle } : null;
+  if (entry) store.addHistory(entry).catch(() => {});
+}
+
 async function prepare() {
   try { await resolvePending(); }
   catch (e) {
@@ -302,8 +309,8 @@ async function prepare() {
   if (pending.source === 'drive') {
     // L'adresse de la page devient un lien direct vers ce document.
     history.replaceState(null, '', 'office.html?drive=' + encodeURIComponent(pending.driveId));
-    drive.rememberOpened({ id: pending.driveId, name: pending.name });
   }
+  remember();
   modified = backedUp = !!pending.unsaved;
   updateState();
 
@@ -317,7 +324,7 @@ async function prepare() {
     } catch (e) { console.warn('Polices de Drive indisponibles :', e); }
   }
   splash('Analyse des polices…');
-  try { docFonts = await fonts.documentFonts(pending.data); } catch { docFonts = []; }
+  try { docFonts = pending.data ? await fonts.documentFonts(pending.data) : []; } catch { docFonts = []; }
   let rows = fonts.status(docFonts, await fonts.listImported());
   const fetched = [];
   for (const f of rows.filter((r) => r.state === 'missing')) {
@@ -387,8 +394,13 @@ async function openDocument(zHM) {
   const ext = (/\.(\w+)$/.exec(pending.name)?.[1] || 'odt').toLowerCase();
   docPath = '/tmp/document.' + ext;
   savePath = '/tmp/enregistre.' + ext;
-  window.FS.writeFile(docPath, new Uint8Array(pending.data));
-  docKind = (await call('load', { path: docPath })).kind;
+  if (pending.data) {
+    window.FS.writeFile(docPath, new Uint8Array(pending.data));
+    docKind = (await call('load', { path: docPath })).kind;
+  } else {
+    // Nouveau document vide.
+    docKind = (await call('load', { factory: { odt: 'swriter', odg: 'sdraw', ods: 'scalc', odp: 'simpress' }[ext] || 'swriter' })).kind;
+  }
   await call('ui', { full: $('full-ui').checked });
   await buildTools();
   watch(null);
@@ -660,7 +672,8 @@ setInterval(() => {
 
 /** À appeler directement depuis un clic : ouvre au besoin l'onglet de connexion Google. */
 function ensureDrive() {
-  if (pending.source !== 'drive' || drive.isConnected()) return Promise.resolve();
+  const onDrive = pending.source === 'drive' || (pending.source === 'new' && pending.target?.kind === 'drive');
+  if (!onDrive || drive.isConnected()) return Promise.resolve();
   toast('Session Google expirée : reconnexion dans un nouvel onglet…');
   return drive.connectInNewTab();
 }
@@ -686,7 +699,7 @@ async function saveCopy(blob, name) {
     $('doc-name').textContent = pending.name;
     document.title = pending.name + ' – Retouche ODF';
     history.replaceState(null, '', 'office.html?drive=' + encodeURIComponent(pending.driveId));
-    drive.rememberOpened({ id: pending.driveId, name: pending.name });
+    remember();
     await markSaved();
     toast('Copie enregistrée dans Drive : vous travaillez maintenant sur « ' + pending.name + ' ».');
   } else {
@@ -695,13 +708,59 @@ async function saveCopy(blob, name) {
   }
 }
 
+/** Premier enregistrement d'un nouveau document : on lui donne un nom et une destination
+ *  (le dossier d'où il a été créé). À appeler directement depuis le clic. */
+function placeNewDocument() {
+  const ext = docPath.split('.').pop();
+  let name = prompt('Nom du document :', pending.name);
+  if (!name || !name.trim()) return null;
+  name = name.trim();
+  if (!name.toLowerCase().endsWith('.' + ext)) name += '.' + ext;
+  const target = pending.target;
+  let handle = Promise.resolve(null);
+  if (target?.kind === 'local') {
+    handle = target.dir.requestPermission({ mode: 'readwrite' })
+      .then((state) => { if (state !== 'granted') throw new Error('Écriture dans le dossier refusée par le navigateur.'); return target.dir.getFileHandle(name, { create: true }); });
+  } else if (target?.kind !== 'drive' && 'showSaveFilePicker' in window) {
+    handle = window.showSaveFilePicker({ suggestedName: name });
+  }
+  // L'erreur éventuelle (choix annulé…) est examinée plus tard, au moment d'écrire.
+  return { name, handle: handle.catch((error) => ({ error })) };
+}
+
 $('btn-save').addEventListener('click', () => {
+  const fresh = pending.source === 'new' ? placeNewDocument() : null;
+  if (pending.source === 'new' && !fresh) return;
   // La connexion Google doit être lancée directement par le clic (ouverture d'un onglet).
   const connected = ensureDrive();
   withBusy(async () => {
     await connected;
     const { blob } = await produce();
-    if (pending.source === 'drive') {
+    if (fresh) {
+      const handle = await fresh.handle;
+      if (handle?.error) { if (handle.error.name === 'AbortError') return; throw handle.error; }
+      pending.name = handle?.name || fresh.name;
+      if (handle) {
+        const writable = await handle.createWritable();
+        await writable.write(blob);
+        await writable.close();
+        Object.assign(pending, { source: 'local', handle });
+        toast('Fichier enregistré.');
+      } else if (pending.target?.kind === 'drive') {
+        const info = await drive.create(pending.name, pending.target.parent, blob);
+        Object.assign(pending, { source: 'drive', driveId: info.id, name: info.name, rev: revision(info), parent: info.parents?.[0] || pending.target.parent });
+        history.replaceState(null, '', 'office.html?drive=' + encodeURIComponent(pending.driveId));
+        toast('Enregistré dans Google Drive.');
+      } else {
+        downloadBlob(blob, pending.name);
+        Object.assign(pending, { source: 'local' });
+        toast('Fichier téléchargé.');
+      }
+      delete pending.target;
+      $('doc-name').textContent = pending.name;
+      document.title = pending.name + ' – Retouche ODF';
+      remember();
+    } else if (pending.source === 'drive') {
       // Protection contre l'écrasement : le fichier a-t-il changé ailleurs depuis l'ouverture ?
       const now = await drive.meta(pending.driveId);
       if (pending.rev && revision(now) !== pending.rev) {

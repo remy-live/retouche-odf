@@ -21,6 +21,14 @@ Deux façons d'ouvrir un document :
   voyage entre Writer et Draw sans passer par le presse-papiers du navigateur. Prévu pour un ordinateur ; environ 50 Mo sont
   téléchargés à la première ouverture, puis gardés en cache.
   Les menus de l'interface complète sont en français.
+- **Accueil** — bouton « Nouveau » (texte, dessin, classeur, présentation, ou
+  depuis un modèle rangé dans un dossier Drive **« Modèles Retouche ODF »**),
+  historique des derniers documents ouverts, et un navigateur de fichiers
+  commun à l'ordinateur et à Google Drive, avec précédent/suivant, recherche
+  et retour au dernier dossier visité. Les dossiers de l'ordinateur
+  (« Ajouter un dossier… ») ne sont proposés que par Chrome et Edge ; ailleurs,
+  on ouvre un fichier à la fois. Un nouveau document s'enregistre dans le
+  dossier d'où il a été créé. Bouton « Plein écran » dans l'éditeur.
 - **Google Drive** — un navigateur de fichiers (Mon Drive, partagés avec moi,
   drives partagés, favoris, récents), avec recherche dans tout le Drive, tri,
   et mémoire du dernier dossier. Chaque document a un **lien direct**

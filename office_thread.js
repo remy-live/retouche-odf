@@ -129,8 +129,8 @@ function run(controller, command, params = []) {
 }
 
 const handlers = {
-  load({ path }) {
-    docUrl = 'file://' + path;
+  load({ path, factory }) {
+    docUrl = factory ? 'private:factory/' + factory : 'file://' + path;
     xModel = desktop.loadComponentFromURL(docUrl, '_default', 0, []);
     if (!xModel) throw new Error("LibreOffice n'a pas pu ouvrir ce document.");
     // La fenêtre du document occupe toute la zone d'affichage.

@@ -45,7 +45,7 @@ await page.goto(url);
 // Sur un hébergement sans en-têtes COOP/COEP, la page se recharge une fois pour s'isoler.
 await page.waitForFunction(() => window.crossOriginIsolated, null, { timeout: 30000 });
 await page.waitForLoadState('load');
-await page.check('input[name="mode"][value="full"]');
+await page.click('.segmented label:has(input[value="simple"])');
 await page.setInputFiles('#file-input', docFile);
 await page.waitForURL('**/office.html');
 

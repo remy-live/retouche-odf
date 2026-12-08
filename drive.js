@@ -192,21 +192,21 @@ export async function createOrReplace(name, parentId, blob) {
 
 export const FONT_FOLDER = 'Polices Retouche ODF';
 
-async function fontFolder(createIfMissing) {
-  const params = new URLSearchParams({ q: `name=${quote(FONT_FOLDER)} and mimeType='${FOLDER}' and trashed=false`, fields: 'files(id)', ...ALL_DRIVES });
+async function namedFolder(name, createIfMissing) {
+  const params = new URLSearchParams({ q: `name=${quote(name)} and mimeType='${FOLDER}' and trashed=false`, fields: 'files(id)', ...ALL_DRIVES });
   const found = (await (await call(API + '?' + params)).json()).files[0];
   if (found || !createIfMissing) return found ? found.id : null;
   const res = await call(`${API}?fields=id`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name: FONT_FOLDER, mimeType: FOLDER }),
+    body: JSON.stringify({ name, mimeType: FOLDER }),
   });
   return (await res.json()).id;
 }
 
 /** Fichiers de police (.ttf, .otf, .ttc) du dossier « Polices Retouche ODF », où qu'il soit rangé. */
 export async function listFontFiles() {
-  const folder = await fontFolder(false);
+  const folder = await namedFolder(FONT_FOLDER, false);
   if (!folder) return [];
   const params = new URLSearchParams({ q: `${quote(folder)} in parents and trashed=false`, pageSize: '200', fields: 'files(id,name,modifiedTime,size)', ...ALL_DRIVES });
   const files = (await (await call(API + '?' + params)).json()).files;
@@ -215,17 +215,16 @@ export async function listFontFiles() {
 
 /** Dépose une police dans le dossier de polices (créé au besoin). */
 export async function uploadFont(name, data) {
-  const folder = await fontFolder(true);
+  const folder = await namedFolder(FONT_FOLDER, true);
   return createOrReplace(name, folder, new Blob([data], { type: 'font/ttf' }));
 }
 
-// ---------- Derniers documents ouverts avec cet outil ----------
+// ---------- Dossier de modèles ----------
 
-const RECENT_KEY = 'driveRecent';
-export function recentlyOpened() {
-  try { return JSON.parse(localStorage.getItem(RECENT_KEY)) || []; } catch { return []; }
-}
-export function rememberOpened(file) {
-  const list = [{ id: file.id, name: file.name, time: Date.now() }, ...recentlyOpened().filter((f) => f.id !== file.id)].slice(0, 8);
-  localStorage.setItem(RECENT_KEY, JSON.stringify(list));
+export const TEMPLATE_FOLDER = 'Modèles Retouche ODF';
+
+/** Documents du dossier « Modèles Retouche ODF », où qu'il soit rangé. */
+export async function listTemplates() {
+  const folder = await namedFolder(TEMPLATE_FOLDER, false);
+  return folder ? (await listFolder(folder)).filter((f) => !isFolder(f)) : null;
 }

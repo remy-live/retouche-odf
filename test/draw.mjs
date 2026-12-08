@@ -25,7 +25,7 @@ const page = await context.newPage();
 page.on('pageerror', (e) => { console.log('  erreur page :', e.message); failures++; });
 
 await page.goto('http://localhost:' + port + '/');
-await page.check('input[name="mode"][value="full"]');
+await page.click('.segmented label:has(input[value="simple"])');
 await page.setInputFiles('#file-input', path.join(root, 'test/fixtures/dessin.odt'));
 await page.waitForURL('**/office.html');
 await page.waitForFunction(() => window.retoucheOffice?.ready, null, { timeout: 180000 });

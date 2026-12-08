@@ -36,6 +36,8 @@ add({ id: 'd1', name: 'dessin.odt', mimeType: ODT, parents: ['f2'], content: fix
 add({ id: 'd2', name: 'cours.odt', mimeType: ODT, parents: ['f1'], content: fixture('cours.odt') });
 add({ id: 'd3', name: 'schema.odg', mimeType: ODG, parents: ['root'], content: fixture('schema.odg') });
 add({ id: 'x1', name: 'notes.txt', mimeType: 'text/plain', parents: ['root'], content: Buffer.from('rien') });
+add({ id: 'mf', name: 'Modèles Retouche ODF', mimeType: FOLDER, parents: ['f1'] });
+add({ id: 'm1', name: 'Modèle de fiche.odt', mimeType: ODT, parents: ['mf'], content: fixture('cours.odt') });
 add({ id: 'pf', name: 'Polices Retouche ODF', mimeType: FOLDER, parents: ['root'] });
 if (fontFile) add({ id: 'p1', name: path.basename(fontFile), mimeType: 'font/ttf', parents: ['pf'], content: readFileSync(fontFile) });
 const log = [];
@@ -105,40 +107,52 @@ await context.route('https://www.googleapis.com/**', fakeDrive);
 await context.route('https://accounts.google.com/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<title>Google</title>connexion' }));
 const page = await context.newPage();
 page.on('pageerror', (e) => { console.log('  erreur page :', e.message); failures++; });
-page.on('dialog', (d) => d.accept());
+page.on('dialog', (d) => d.accept(d.type() === 'prompt' ? d.defaultValue() : undefined));
 const token = () => localStorage.setItem('driveToken', JSON.stringify({ token: 'jeton-de-test', expiry: Date.now() + 3600e3 }));
 await page.goto(site);
 await page.evaluate(() => localStorage.setItem('googleClientId', 'test.apps.googleusercontent.com'));
 await page.evaluate(token);
 await page.reload();
 
-const names = () => page.locator('#drive-list .name').allTextContents();
+const names = () => page.locator('#drive-list .label').allTextContents();
 const waitList = async () => { await page.waitForFunction(() => document.getElementById('drive-status').textContent !== 'Chargement…'); return names(); };
 
+// Un dossier de l'ordinateur simulé (stockage privé du navigateur) à la place du sélecteur de dossiers.
+await page.evaluate(async (bytes) => {
+  const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('Cours', { create: true });
+  const sub = await dir.getDirectoryHandle('Géométrie', { create: true });
+  const w = await (await sub.getFileHandle('local.odt', { create: true })).createWritable();
+  await w.write(new Uint8Array(bytes)); await w.close();
+}, [...fixture('cours.odt')]);
+await context.addInitScript(() => { window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('Cours'); });
+await page.reload();
+
 // 1. Navigateur de fichiers.
+check(await page.isVisible('#new-cards') && (await page.locator('#new-cards .title').allTextContents()).join('|') === 'Texte|Dessin|Classeur|Présentation|Depuis un modèle', 'accueil : cartes « Nouveau document »');
+await page.click('#places [data-view="root"]');
 await page.waitForSelector('#drive-list li');
 let list = await waitList();
 check(list.join('|') === 'Cours 6e|Polices Retouche ODF|schema.odg', 'Mon Drive : dossiers puis documents, sans les autres fichiers (' + list.join(', ') + ')');
 await page.click('#drive-list button:has-text("Cours 6e")');
 await page.waitForFunction(() => document.getElementById('drive-path').textContent.includes('Cours 6e'));
 list = await waitList();
-check(list.join('|') === 'Multiplication|cours.odt', 'entrée dans un dossier (' + list.join(', ') + ')');
+check(list.join('|') === 'Modèles Retouche ODF|Multiplication|cours.odt', 'entrée dans un dossier (' + list.join(', ') + ')');
 await page.reload();
 await page.waitForSelector('#drive-list li');
 check((await page.textContent('#drive-path')).includes('Cours 6e') && (await waitList()).includes('cours.odt'), 'le dernier dossier est retrouvé après rechargement');
 await page.fill('#drive-search', 'dess');
-await page.waitForFunction(() => [...document.querySelectorAll('#drive-list .name')].some((n) => n.textContent === 'dessin.odt'));
+await page.waitForFunction(() => [...document.querySelectorAll('#drive-list .label')].some((n) => n.textContent === 'dessin.odt'));
 check(true, 'la recherche trouve un document dans un sous-dossier');
 await page.fill('#drive-search', '');
-await page.click('#drive-views [data-view="starred"]');
-await page.waitForFunction(() => document.querySelector('#drive-list .name')?.textContent === 'dessin.odt');
+await page.click('#places [data-view="starred"]');
+await page.waitForFunction(() => document.querySelector('#drive-list .label')?.textContent === 'dessin.odt');
 check(true, 'vue « Favoris »');
-await page.click('#drive-views [data-view="root"]');
-await page.waitForFunction(() => [...document.querySelectorAll('#drive-list .name')].some((n) => n.textContent === 'Cours 6e'));
+await page.click('#places [data-view="root"]');
+await page.waitForFunction(() => [...document.querySelectorAll('#drive-list .label')].some((n) => n.textContent === 'Cours 6e'));
 await page.screenshot({ path: path.join(out, 'navigateur.png') });
 
 // 2. Ouverture dans l'éditeur complet : lien direct, polices du dossier Drive.
-await page.check('input[name="mode"][value="full"]');
+await page.click('.segmented label:has(input[value="simple"])');
 await page.click('#drive-list button:has-text("Cours 6e")');
 await page.click('#drive-list button:has-text("cours.odt")');
 await page.waitForURL('**/office.html?drive=d2');
@@ -216,7 +230,9 @@ await page.waitForFunction(() => document.getElementById('doc-state').textConten
 await page.goto(site);
 await page.waitForSelector('#recovery:not([hidden])');
 check((await page.textContent('#recovery-text')).includes('cours (copie).odt'), 'accueil : travail non enregistré retrouvé');
-check((await page.locator('#recent-list .name').allTextContents())[0] === 'cours (copie).odt', 'accueil : derniers documents ouverts');
+await page.click('#places [data-view="home"]');
+await page.waitForSelector('#recent-list .title');
+check((await page.locator('#recent-list .title').allTextContents())[0] === 'cours (copie).odt', 'accueil : historique des documents ouverts');
 await page.screenshot({ path: path.join(out, 'accueil.png'), fullPage: true });
 await page.click('#btn-recover');
 await page.waitForFunction(() => window.retoucheOffice?.ready, null, { timeout: 120000 });
@@ -225,7 +241,72 @@ await page.click('#btn-save');
 await saved();
 check(textOf(files.get(copy.id).content, 'quatre.odt').includes('QUATRIEME'), 'le travail repris est bien enregistré');
 
-// 8. Lien direct sans connexion : on propose de se connecter.
+// 8. Nouveau document créé depuis un dossier Drive : il s'y enregistre.
+await page.goto(site);
+await page.click('#places [data-view="root"]');
+await page.click('#drive-list button:has-text("Cours 6e")');
+await page.waitForFunction(() => document.getElementById('drive-path').textContent.includes('Cours 6e'));
+await waitList();
+await page.click('#places [data-view="starred"]');
+await page.waitForFunction(() => document.querySelector('#drive-list .label')?.textContent === 'dessin.odt');
+await page.click('#nav-back');
+await page.waitForFunction(() => document.getElementById('drive-path').textContent.includes('Cours 6e'));
+check(true, 'bouton « précédent » : retour au dossier quitté');
+await page.click('#btn-new');
+await page.click('#menu button:has-text("Texte")');
+await page.waitForFunction(() => window.retoucheOffice?.ready, null, { timeout: 120000 });
+await page.waitForTimeout(2500);
+await type('NOUVEAU DOCUMENT');
+await page.click('#btn-save');
+await saved();
+const created = log.at(-1);
+check(created.op === 'création' && created.name === 'Sans titre.odt' && created.parents[0] === 'f1' && textOf(files.get(created.id).content, 'nouveau.odt').includes('NOUVEAU DOCUMENT'), 'nouveau texte enregistré dans le dossier Drive d\'origine (' + created.name + ')');
+
+// 9. Nouveau document depuis un modèle du Drive.
+await page.goto(site);
+await page.click('#places [data-view="home"]');
+await page.click('#new-cards [data-new="tpl"]');
+await page.click('#templates-list button:has-text("Modèle de fiche.odt")');
+await page.waitForFunction(() => window.retoucheOffice?.ready, null, { timeout: 120000 });
+await page.waitForTimeout(2000);
+const before = log.length;
+await page.click('#btn-save');
+while (log.length === before) await page.waitForTimeout(300);
+check(log.at(-1).op === 'création' && textOf(files.get(log.at(-1).id).content, 'modele.odt').includes('volcans') && log.filter((l) => l.id === 'm1').length === 0, 'document créé depuis un modèle, modèle intact');
+
+// 10. Dossier de l'ordinateur : parcours, ouverture, enregistrement sur place, dernier emplacement.
+await page.goto(site);
+await page.click('#btn-add-folder');
+await page.waitForFunction(() => [...document.querySelectorAll('#drive-list .label')].some((n) => n.textContent === 'Géométrie'));
+await page.click('#drive-list button:has-text("Géométrie")');
+await page.waitForFunction(() => [...document.querySelectorAll('#drive-list .label')].some((n) => n.textContent === 'local.odt'));
+check(true, 'dossier de l\'ordinateur parcouru');
+await page.reload();
+await page.waitForFunction(() => [...document.querySelectorAll('#drive-list .label')].some((n) => n.textContent === 'local.odt'));
+check((await page.textContent('#drive-path')).includes('Géométrie'), 'le dernier dossier de l\'ordinateur est retrouvé');
+await page.screenshot({ path: path.join(out, 'local.png') });
+await page.click('#drive-list button:has-text("local.odt")');
+await page.waitForFunction(() => window.retoucheOffice?.ready, null, { timeout: 120000 });
+await page.waitForTimeout(2500);
+await type(' SURPLACE');
+await page.click('#btn-save');
+await saved();
+const localBytes = await page.evaluate(async () => {
+  const dir = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('Cours')).getDirectoryHandle('Géométrie');
+  return [...new Uint8Array(await (await (await dir.getFileHandle('local.odt')).getFile()).arrayBuffer())];
+});
+check(textOf(Buffer.from(localBytes), 'local.odt').includes('SURPLACE'), 'fichier de l\'ordinateur enregistré sur place');
+await page.goto(site);
+await page.click('#places [data-view="home"]');
+await page.waitForSelector('#recent-list .title');
+check((await page.locator('#recent-list .title').allTextContents())[0] === 'local.odt' && (await page.textContent('#recent-list .badge')) === 'Ordinateur', 'historique commun ordinateur + Drive');
+await page.fill('#drive-search', 'loca');
+await page.waitForFunction(() => [...document.querySelectorAll('#drive-list .label')].some((n) => n.textContent === 'local.odt'));
+check(true, 'la recherche couvre aussi les dossiers de l\'ordinateur');
+await page.fill('#drive-search', '');
+await page.screenshot({ path: path.join(out, 'accueil-nouveau.png'), fullPage: true });
+
+// 11. Lien direct sans connexion : on propose de se connecter.
 await page.evaluate(() => localStorage.removeItem('driveToken'));
 await page.goto(site + 'office.html?drive=d1');
 await page.waitForSelector('#btn-connect:not([hidden])');
