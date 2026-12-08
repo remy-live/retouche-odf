@@ -15,14 +15,14 @@ if (window.crossOriginIsolated === false && navigator.serviceWorker && navigator
   location.reload();
 }
 </script>
-<link rel="stylesheet" href="style.css?v=1796716295">
-<link rel="stylesheet" href="office.css?v=1796716295">
+<link rel="stylesheet" href="style.css?v=1796724715">
+<link rel="stylesheet" href="office.css?v=1796724715">
 </head>
 <body class="office">
 
 <header id="bar">
   <button id="btn-back" class="icon" title="Revenir à l'accueil" aria-label="Revenir à l'accueil" data-icon="back"></button>
-  <strong id="doc-name"></strong>
+  <strong id="doc-name" role="button" tabindex="0" title="Renommer le document"></strong>
   <span id="doc-state" class="muted"></span>
   <button id="btn-draw" class="accent" hidden title="Ouvrir le dessin sélectionné dans Draw" data-icon="pencil">Modifier le dessin</button>
   <span id="draw-tools" hidden>
@@ -93,6 +93,6 @@ if (window.crossOriginIsolated === false && navigator.serviceWorker && navigator
 <div id="toast" role="status" hidden></div>
 
 <script src="vendor/jszip.min.js"></script>
-<script type="module" src="office.js?v=1796716295"></script>
+<script type="module" src="office.js?v=1796724715"></script>
 </body>
 </html>

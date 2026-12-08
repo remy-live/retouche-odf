@@ -1,5 +1,6 @@
 import { OdfDocument, MIME_TYPES } from './odf.js';
 import * as drive from './drive.js';
+import { renameDocument } from './rename.js';
 import * as store from './store.js';
 import { ICONS } from './icons.js';
 
@@ -781,3 +782,15 @@ $('btn-save').addEventListener('click', async () => {
 window.retoucheOdf = { OdfDocument, MIME_TYPES, get current() { return current; } };
 
 startHome();
+
+// Un clic sur le nom du document ouvert permet de le renommer.
+$('doc-name').addEventListener('click', async () => {
+  if (!current) return;
+  try {
+    const message = await renameDocument(current);
+    if (!message) return;
+    $('doc-name').textContent = current.name;
+    if (current.source === 'drive') store.addHistory({ source: 'drive', id: current.driveId, name: current.name }).catch(() => {});
+    toast(message);
+  } catch (e) { toast(e.message || String(e), true); }
+});

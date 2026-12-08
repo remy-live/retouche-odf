@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Retouche ODF</title>
-<link rel="stylesheet" href="style.css?v=1796716295">
+<link rel="stylesheet" href="style.css?v=1796724715">
 </head>
 <body>
 
@@ -92,7 +92,7 @@
   <header id="toolbar">
     <div class="row">
       <button id="btn-close" title="Fermer le document" aria-label="Fermer le document">←</button>
-      <strong id="doc-name"></strong>
+      <strong id="doc-name" role="button" tabindex="0" title="Renommer le document"></strong>
       <button id="btn-save" class="primary" disabled>Enregistrer</button>
     </div>
     <div class="row">
@@ -115,6 +115,6 @@ if (window.crossOriginIsolated === false && navigator.serviceWorker && navigator
 }
 </script>
 <script src="vendor/jszip.min.js"></script>
-<script type="module" src="app.js?v=1796716295"></script>
+<script type="module" src="app.js?v=1796724715"></script>
 </body>
 </html>

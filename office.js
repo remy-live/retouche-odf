@@ -8,6 +8,7 @@ import { ZetaHelperMain } from './vendor/zetajs/zetaHelper.js';
 import * as store from './store.js';
 import * as fonts from './fonts.js';
 import * as drive from './drive.js';
+import { renameDocument } from './rename.js';
 import { ICONS } from './icons.js';
 
 const $ = (id) => document.getElementById(id);
@@ -284,6 +285,19 @@ async function resolvePending() {
   pending = { name: info.name, source: 'drive', driveId: wanted, rev: revision(info), parent: info.parents?.[0] || '', data, unsaved: false };
   await store.set('pending', pending);
 }
+// Un clic sur le nom du document permet de le renommer, là où il se trouve.
+$('doc-name').addEventListener('click', async () => {
+  if (!pending) return;
+  try {
+    const message = await renameDocument(pending);
+    if (!message) return;
+    $('doc-name').textContent = pending.name;
+    document.title = pending.name + ' – Retouche ODF';
+    await store.set('pending', pending);
+    if (pending.source !== 'new') remember();
+    toast(message);
+  } catch (e) { fail(e); }
+});
 $('btn-quick').addEventListener('click', () => { sessionStorage.setItem('handoff', '1'); location.href = './?rapide=1'; });
 $('btn-connect').addEventListener('click', () => drive.connectByRedirect(location.href));
 $('btn-home').addEventListener('click', () => { location.href = './'; });

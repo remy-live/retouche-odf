@@ -169,6 +169,15 @@ export async function upload(id, blob) {
   })).json();
 }
 
+/** Change le nom du fichier (son contenu et son historique ne bougent pas). */
+export async function rename(id, name) {
+  return (await call(`${API}/${encodeURIComponent(id)}?supportsAllDrives=true&fields=${FIELDS}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+    body: JSON.stringify({ name }),
+  })).json();
+}
+
 /** Crée un fichier dans un dossier (ou à la racine de Mon Drive). */
 export async function create(name, parentId, blob) {
   const boundary = 'retouche' + crypto.randomUUID();

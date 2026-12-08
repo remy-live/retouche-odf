@@ -70,6 +70,13 @@ async function fakeDrive(route) {
     if (url.searchParams.get('alt') === 'media') return route.fulfill({ status: 200, headers: { 'Access-Control-Allow-Origin': '*' }, contentType: f.mimeType, body: f.content });
     return json(view(f));
   }
+  if (req.method() === 'PATCH' && !url.pathname.includes('/upload/')) {
+    const f = files.get(id);
+    f.name = JSON.parse(req.postData()).name;
+    f.modifiedTime = new Date().toISOString();
+    log.push({ op: 'renommage', id, name: f.name });
+    return json(view(f));
+  }
   if (req.method() === 'PATCH') {
     const f = files.get(id);
     f.content = req.postDataBuffer();
@@ -107,7 +114,8 @@ await context.route('https://www.googleapis.com/**', fakeDrive);
 await context.route('https://accounts.google.com/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<title>Google</title>connexion' }));
 const page = await context.newPage();
 page.on('pageerror', (e) => { console.log('  erreur page :', e.message); failures++; });
-page.on('dialog', (d) => d.accept(d.type() === 'prompt' ? d.defaultValue() : undefined));
+let promptAnswer = null;
+page.on('dialog', (d) => d.accept(d.type() === 'prompt' ? (promptAnswer ?? d.defaultValue()) : undefined));
 const token = () => localStorage.setItem('driveToken', JSON.stringify({ token: 'jeton-de-test', expiry: Date.now() + 3600e3 }));
 await page.goto(site);
 await page.evaluate(() => localStorage.setItem('googleClientId', 'test.apps.googleusercontent.com'));
@@ -200,6 +208,20 @@ const copy = log.at(-1);
 check(copy.op === 'création' && copy.name === 'cours (copie).odt' && copy.parents[0] === 'f1', 'copie créée à côté de l\'original (' + copy.name + ')');
 check(!textOf(files.get('d2').content, 'orig.odt').includes('SECOND') && textOf(files.get(copy.id).content, 'copie.odt').includes('SECOND'), 'l\'original est intact, la copie contient le travail');
 check(page.url().endsWith('drive=' + copy.id) && (await page.textContent('#doc-name')) === 'cours (copie).odt', 'on continue sur la copie');
+
+// 4 bis. Renommer en cliquant sur le nom.
+const renameTo = async (answer) => {
+  promptAnswer = answer;
+  const before = log.length;
+  await page.click('#doc-name');
+  for (let i = 0; i < 50 && log.length === before; i++) await page.waitForTimeout(100);
+  await page.waitForFunction((n) => document.getElementById('doc-name').textContent === n + '.odt', answer);
+  promptAnswer = null;
+};
+await renameTo('volcans');
+check(log.at(-1).op === 'renommage' && files.get(copy.id).name === 'volcans.odt' && (await page.textContent('#doc-name')) === 'volcans.odt', 'clic sur le nom : fichier renommé dans Drive, extension conservée');
+await renameTo('cours (copie)');
+check(files.get(copy.id).name === 'cours (copie).odt', 'second renommage');
 
 // 5. PDF dans Drive et lien direct.
 await page.click('#btn-more');

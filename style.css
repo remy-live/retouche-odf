@@ -212,3 +212,7 @@ dialog h2 { font-size: 1.05rem; margin: 0 0 .5rem; }
 .para .hint { flex-wrap: wrap; }
 .para .hint button.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, var(--border)); }
 .para.title { font-size: 1.6rem; }
+
+/* Le nom du document se renomme d'un clic. */
+#doc-name { cursor: pointer; border-radius: 6px; padding: 2px 6px; margin-inline: -6px; }
+#doc-name:hover, #doc-name:focus-visible { background: color-mix(in srgb, currentColor 12%, transparent); outline: none; }
