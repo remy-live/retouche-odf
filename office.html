@@ -7,8 +7,8 @@
 <title>Retouche ODF – Éditeur complet</title>
 <!-- Rend la page « isolée » (nécessaire à LibreOffice WebAssembly) même si l'hébergeur n'envoie pas les en-têtes COOP/COEP. -->
 <script src="coi-serviceworker.min.js"></script>
-<link rel="stylesheet" href="style.css?v=1796707370">
-<link rel="stylesheet" href="office.css?v=1796707370">
+<link rel="stylesheet" href="style.css?v=1796711647">
+<link rel="stylesheet" href="office.css?v=1796711647">
 </head>
 <body class="office">
 
@@ -44,6 +44,7 @@
       <button id="btn-continue" class="primary">Ouvrir quand même</button>
       <button id="btn-connect" class="primary" hidden>Se connecter à Google</button>
       <button id="btn-home" hidden>Revenir à l'accueil</button>
+      <button id="btn-quick" class="primary" hidden>Ouvrir en correction rapide</button>
       <button id="btn-retry" class="primary" hidden>Recharger</button>
       <button id="btn-peek" hidden>Afficher LibreOffice</button>
     </div>
@@ -84,6 +85,6 @@
 <div id="toast" role="status" hidden></div>
 
 <script src="vendor/jszip.min.js"></script>
-<script type="module" src="office.js?v=1796707370"></script>
+<script type="module" src="office.js?v=1796711647"></script>
 </body>
 </html>

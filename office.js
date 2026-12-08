@@ -58,7 +58,7 @@ function splash(title, text = '', action = '') {
   $('btn-continue').hidden = action !== 'continue';
   $('btn-connect').hidden = action !== 'connect';
   $('btn-home').hidden = action !== 'connect' && action !== 'home';
-  $('btn-retry').hidden = $('btn-peek').hidden = true;
+  $('btn-retry').hidden = $('btn-peek').hidden = $('btn-quick').hidden = true;
   $('splash-detail').textContent = '';
 }
 
@@ -284,6 +284,7 @@ async function resolvePending() {
   pending = { name: info.name, source: 'drive', driveId: wanted, rev: revision(info), parent: info.parents?.[0] || '', data, unsaved: false };
   await store.set('pending', pending);
 }
+$('btn-quick').addEventListener('click', () => { sessionStorage.setItem('handoff', '1'); location.href = './?rapide=1'; });
 $('btn-connect').addEventListener('click', () => drive.connectByRedirect(location.href));
 $('btn-home').addEventListener('click', () => { location.href = './'; });
 
@@ -342,7 +343,13 @@ async function start() {
   if (started) return;
   started = true;
   if (!window.crossOriginIsolated) {
-    splash('Navigateur non compatible', "Cette page n'a pas pu activer l'isolation nécessaire à LibreOffice. Rechargez la page ; si le message persiste, l'hébergement doit envoyer les en-têtes COOP et COEP.");
+    // Typiquement : navigateur de téléphone (iPhone hors Safari, navigateur intégré à une application).
+    const quick = pending?.data && /\.(odt|odg|odp|ott|otg|otp)$/i.test(pending.name);
+    splash("L'éditeur complet ne peut pas démarrer ici",
+      "Ce navigateur ne permet pas de faire tourner LibreOffice (c'est le cas de la plupart des navigateurs de téléphone). "
+      + (quick ? 'Vous pouvez corriger le texte de ce document avec la correction rapide, ou ' : 'Vous pouvez ')
+      + "ouvrir cette page sur un ordinateur (Chrome, Edge ou Firefox).", 'home');
+    $('btn-quick').hidden = !quick;
     return;
   }
   splash('Chargement de LibreOffice…', 'La première fois, environ 50 Mo sont téléchargés ; les fois suivantes, le démarrage prend quelques secondes.');

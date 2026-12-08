@@ -413,6 +413,17 @@ store.get('pending').then((pending) => {
 
 async function startHome() {
   folders = await store.localFolders().catch(() => []);
+  // Renvoi depuis l'éditeur complet, impossible sur cet appareil : on ouvre le document en correction rapide.
+  if (new URLSearchParams(location.search).has('rapide')) {
+    history.replaceState(null, '', location.pathname);
+    const pending = await store.get('pending').catch(() => null);
+    if (pending?.data) {
+      modeInputs.find((i) => i.value === 'quick').checked = true;
+      applyMode('quick');
+      const { data, unsaved, savedAt, ...meta } = pending;
+      try { await openDocument(data, meta); await store.remove('pending'); } catch (e) { fail(e); }
+    }
+  }
   try {
     const mode = drive.consumeRedirect();
     if (mode === 'tab') {
@@ -437,7 +448,7 @@ async function startHome() {
 
 // Façon d'ouvrir : interface épurée, interface LibreOffice complète, ou correction rapide (légère).
 const modeInputs = [...document.querySelectorAll('input[name="mode"]')];
-const defaultMode = window.matchMedia('(min-width: 900px) and (pointer: fine)').matches ? 'simple' : 'quick';
+const defaultMode = window.matchMedia('(min-width: 900px) and (pointer: fine)').matches && window.crossOriginIsolated !== false ? 'simple' : 'quick';
 let savedMode = localStorage.getItem('editorMode') || defaultMode;
 if (savedMode === 'full' && localStorage.getItem('officeFullUi') !== '1') savedMode = 'simple';
 const applyMode = (value) => {
