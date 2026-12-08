@@ -7,8 +7,8 @@
 <title>Retouche ODF – Éditeur complet</title>
 <!-- Rend la page « isolée » (nécessaire à LibreOffice WebAssembly) même si l'hébergeur n'envoie pas les en-têtes COOP/COEP. -->
 <script src="coi-serviceworker.min.js"></script>
-<link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="office.css">
+<link rel="stylesheet" href="style.css?v=1796707370">
+<link rel="stylesheet" href="office.css?v=1796707370">
 </head>
 <body class="office">
 
@@ -23,6 +23,7 @@
     <button id="btn-draw-done" class="primary" data-icon="check">Terminer le dessin</button>
   </span>
   <label class="switch" title="Afficher les menus et barres d'outils de LibreOffice"><input id="full-ui" type="checkbox" disabled><span class="track"></span> Interface complète</label>
+  <button id="btn-fullscreen" class="icon" title="Plein écran (Échap pour en sortir)" aria-label="Plein écran" data-icon="fullscreen"></button>
   <button id="btn-fonts" data-icon="fonts">Polices</button>
   <button id="btn-pdf" data-icon="pdf" disabled>PDF</button>
   <button id="btn-save" class="primary" data-icon="save" disabled>Enregistrer</button>
@@ -38,10 +39,13 @@
   <div class="card">
     <h1 id="splash-title">Préparation…</h1>
     <p id="splash-text" class="muted"></p>
+    <p id="splash-detail" class="muted"></p>
     <div id="splash-actions" hidden>
       <button id="btn-continue" class="primary">Ouvrir quand même</button>
       <button id="btn-connect" class="primary" hidden>Se connecter à Google</button>
       <button id="btn-home" hidden>Revenir à l'accueil</button>
+      <button id="btn-retry" class="primary" hidden>Recharger</button>
+      <button id="btn-peek" hidden>Afficher LibreOffice</button>
     </div>
   </div>
 </section>
@@ -80,6 +84,6 @@
 <div id="toast" role="status" hidden></div>
 
 <script src="vendor/jszip.min.js"></script>
-<script type="module" src="office.js"></script>
+<script type="module" src="office.js?v=1796707370"></script>
 </body>
 </html>

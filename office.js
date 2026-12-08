@@ -58,7 +58,43 @@ function splash(title, text = '', action = '') {
   $('btn-continue').hidden = action !== 'continue';
   $('btn-connect').hidden = action !== 'connect';
   $('btn-home').hidden = action !== 'connect' && action !== 'home';
+  $('btn-retry').hidden = $('btn-peek').hidden = true;
+  $('splash-detail').textContent = '';
 }
+
+// Garde-fou : si le démarrage ou l'ouverture traîne, on le dit, on montre la dernière erreur
+// et on propose de recharger ou de regarder LibreOffice (qui attend peut-être une réponse).
+let lastError = '';
+window.addEventListener('error', (ev) => { lastError = ev.message || String(ev.error || ''); });
+window.addEventListener('unhandledrejection', (ev) => { lastError = String(ev.reason?.message || ev.reason || ''); });
+let watchdog;
+function watch(phase, seconds) {
+  clearTimeout(watchdog);
+  if (!phase) return;
+  watchdog = setTimeout(() => {
+    if (document.body.classList.contains('ready')) return;
+    $('splash-text').textContent = phase === 'load'
+      ? 'Le chargement de LibreOffice est anormalement long. Vérifiez la connexion, puis rechargez la page.'
+      : "L'ouverture est anormalement longue. LibreOffice attend peut-être une réponse : affichez-le pour voir, ou rechargez la page.";
+    $('splash-detail').textContent = lastError ? 'Dernière erreur : ' + lastError : '';
+    $('splash-actions').hidden = false;
+    $('btn-continue').hidden = $('btn-connect').hidden = $('btn-home').hidden = true;
+    $('btn-retry').hidden = false;
+    $('btn-peek').hidden = phase === 'load';
+  }, seconds * 1000);
+}
+$('btn-retry').addEventListener('click', () => { sessionStorage.setItem('handoff', '1'); location.reload(); });
+$('btn-peek').addEventListener('click', () => { document.body.classList.add('peek'); refit(); });
+
+// Plein écran : le document occupe tout l'écran (Échap pour en sortir).
+$('btn-fullscreen').addEventListener('click', async () => {
+  try { if (document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen(); }
+  catch (e) { fail(e); }
+});
+document.addEventListener('fullscreenchange', () => {
+  document.body.classList.toggle('fullscreen', !!document.fullscreenElement);
+  refit();
+});
 
 function updateState() {
   $('doc-state').textContent = !modified ? ''
@@ -303,6 +339,7 @@ async function start() {
     return;
   }
   splash('Chargement de LibreOffice…', 'La première fois, environ 50 Mo sont téléchargés ; les fois suivantes, le démarrage prend quelques secondes.');
+  watch('load', 150);
   try {
     // Fichiers à déposer dans LibreOffice avant son démarrage : polices et césure française.
     const files = [];
@@ -323,6 +360,7 @@ async function start() {
     } catch (e) { console.warn('Pack de langue français indisponible :', e); }
 
     const zHM = new ZetaHelperMain('office_thread.js', { threadJsType: 'module', wasmPkg: 'free' });
+    zHM.Module.onAbort = (what) => showFatal(new Error('LibreOffice s\'est arrêté : ' + what));
     zHM.Module.preRun = [() => {
       for (const [path, data] of files) {
         window.FS.mkdirTree(path.slice(0, path.lastIndexOf('/')));
@@ -337,6 +375,7 @@ async function start() {
 
 function showFatal(e) {
   console.error(e);
+  watch(null);
   document.body.classList.remove('ready');
   splash("Impossible d'ouvrir le document", e.message || String(e));
 }
@@ -344,6 +383,7 @@ function showFatal(e) {
 async function openDocument(zHM) {
   helper = zHM;
   splash('Ouverture du document…');
+  watch('open', 60);
   const ext = (/\.(\w+)$/.exec(pending.name)?.[1] || 'odt').toLowerCase();
   docPath = '/tmp/document.' + ext;
   savePath = '/tmp/enregistre.' + ext;
@@ -351,6 +391,8 @@ async function openDocument(zHM) {
   docKind = (await call('load', { path: docPath })).kind;
   await call('ui', { full: $('full-ui').checked });
   await buildTools();
+  watch(null);
+  document.body.classList.remove('peek');
   document.body.classList.add('ready');
   fontsChanged = false;
   updateState();

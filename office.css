@@ -141,3 +141,8 @@ body.tools-on #tools { display: flex; }
 #splash-actions { display: flex; gap: .5rem; justify-content: center; flex-wrap: wrap; }
 #bar #btn-more { margin-left: -.35rem; border-color: var(--border); }
 dialog p { margin: .4rem 0; }
+
+body.peek #splash { display: none; }
+body.peek #qtcanvas { visibility: visible; }
+#bar button.icon#btn-fullscreen { border-color: var(--border); }
+body.drawing #btn-fullscreen { display: none; }

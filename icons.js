@@ -55,5 +55,6 @@ export const ICONS = {
   copy: stroke('<rect x="7" y="7" width="9.5" height="9.5" rx="1.5"/><path d="M13 4.5V4a1.5 1.5 0 0 0-1.5-1.5H5A1.5 1.5 0 0 0 3.500 4v6.500A1.5 1.5 0 0 0 5 12h.5"/>'),
   link: stroke('<path d="M8.5 11.5a3 3 0 0 0 4.2 0l3-3a3 3 0 0 0-4.200-4.200l-1 1M11.5 8.5a3 3 0 0 0-4.200 0l-3 3a3 3 0 0 0 4.200 4.200l1-1"/>'),
   cloud: stroke('<path d="M6 15.5a3.5 3.5 0 0 1-.5-6.960 4.500 4.500 0 0 1 8.800-.9A3.900 3.900 0 0 1 14.500 15.500z"/><path d="M10 13.500v-4M8.300 11l1.700-1.700 1.700 1.700"/>'),
+  fullscreen: stroke('<path d="M4 8V4h4M16 8V4h-4M4 12v4h4M16 12v4h-4"/>'),
   panels: stroke('<rect x="3" y="3.5" width="14" height="13" rx="1.5"/><path d="M3 7.5h14M7.5 7.5v9"/>'),
 };
