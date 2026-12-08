@@ -6,9 +6,17 @@
 <meta name="color-scheme" content="light dark">
 <title>Retouche ODF – Éditeur complet</title>
 <!-- Rend la page « isolée » (nécessaire à LibreOffice WebAssembly) même si l'hébergeur n'envoie pas les en-têtes COOP/COEP. -->
+<script>window.coi = { coepCredentialless: () => false }; // Safari ne connaît pas « credentialless » : même réglage pour tous.</script>
 <script src="coi-serviceworker.min.js"></script>
-<link rel="stylesheet" href="style.css?v=1796715907">
-<link rel="stylesheet" href="office.css?v=1796715907">
+<script>
+// Le service worker a pu servir cette page avec l'ancien réglage : un seul rechargement suffit à le corriger.
+if (window.crossOriginIsolated === false && navigator.serviceWorker && navigator.serviceWorker.controller && !sessionStorage.getItem('coiRetry')) {
+  sessionStorage.setItem('coiRetry', '1');
+  location.reload();
+}
+</script>
+<link rel="stylesheet" href="style.css?v=1796716295">
+<link rel="stylesheet" href="office.css?v=1796716295">
 </head>
 <body class="office">
 
@@ -85,6 +93,6 @@
 <div id="toast" role="status" hidden></div>
 
 <script src="vendor/jszip.min.js"></script>
-<script type="module" src="office.js?v=1796715907"></script>
+<script type="module" src="office.js?v=1796716295"></script>
 </body>
 </html>
