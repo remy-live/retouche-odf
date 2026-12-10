@@ -15,8 +15,8 @@ if (window.crossOriginIsolated === false && navigator.serviceWorker && navigator
   location.reload();
 }
 </script>
-<link rel="stylesheet" href="style.css?v=1796887583">
-<link rel="stylesheet" href="office.css?v=1796887583">
+<link rel="stylesheet" href="style.css?v=1796888493">
+<link rel="stylesheet" href="office.css?v=1796888493">
 </head>
 <body class="office">
 
@@ -27,6 +27,8 @@ if (window.crossOriginIsolated === false && navigator.serviceWorker && navigator
   <button id="btn-draw" class="accent" hidden title="Ouvrir le dessin sélectionné dans Draw" data-icon="pencil">Modifier le dessin</button>
   <span id="draw-tools" hidden>
     <span class="muted">Dessin ouvert dans Draw</span>
+    <button id="btn-draw-undo" class="icon" title="Annuler" aria-label="Annuler" data-icon="undo"></button>
+    <button id="btn-draw-redo" class="icon" title="Rétablir" aria-label="Rétablir" data-icon="redo"></button>
     <button id="btn-draw-cancel" data-icon="close">Abandonner</button>
     <button id="btn-draw-done" class="primary" data-icon="check">Terminer le dessin</button>
   </span>
@@ -94,6 +96,6 @@ if (window.crossOriginIsolated === false && navigator.serviceWorker && navigator
 <div id="toast" role="status" hidden></div>
 
 <script src="vendor/jszip.min.js"></script>
-<script type="module" src="office.js?v=1796887583"></script>
+<script type="module" src="office.js?v=1796888493"></script>
 </body>
 </html>

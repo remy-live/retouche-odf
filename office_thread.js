@@ -323,6 +323,9 @@ const handlers = {
       dash: { Style: css.drawing.DashStyle.RECT, Dots: 0, DotLen: 0, Dashes: 1, DashLen: 200, Distance: 150 },
       dot: { Style: css.drawing.DashStyle.ROUND, Dots: 1, DotLen: 0, Dashes: 0, DashLen: 0, Distance: 120 },
     };
+    // LibreOffice n'enregistre pas ces changements dans son historique : on y inscrit nous-mêmes
+    // de quoi les annuler et les rétablir (sinon « Annuler » sauterait à l'action précédente).
+    const steps = [];
     let done = 0;
     const apply = (shape) => {
       let inner = null;
@@ -334,7 +337,9 @@ const handlers = {
           const v = ENUMS[name] ? ENUMS[name][value]
             : name === 'LineDash' ? new css.drawing.LineDash(DASHES[value])
             : Number.isInteger(value) ? new zetajs.Any(zetajs.type.long, value) : value;
+          const before = shape.getPropertyValue(name);
           shape.setPropertyValue(name, v);
+          steps.push({ shape, name, before, after: v });
           // Une flèche trop fine ne se voit pas : on lui donne une taille correcte.
           if (value && (name === 'LineEndName' || name === 'LineStartName')) shape.setPropertyValue(name.replace('Name', 'Width'), new zetajs.Any(zetajs.type.long, 300));
         } catch (e) { console.warn('Style « ' + name + ' » refusé :', e); }
@@ -342,6 +347,16 @@ const handlers = {
       done++;
     };
     for (let i = 0; i < shapes.getCount(); i++) apply(plain(shapes.getByIndex(i)));
+    if (steps.length) {
+      const replay = (key, list) => { for (const s of list) { try { s.shape.setPropertyValue(s.name, s[key]); } catch (e) { console.warn(e); } } };
+      try {
+        model.getUndoManager().addUndoAction(zetajs.unoObject([css.document.XUndoAction], {
+          getTitle() { return 'Style de la forme'; },
+          undo() { replay('before', [...steps].reverse()); },
+          redo() { replay('after', steps); },
+        }));
+      } catch (e) { console.warn('Historique indisponible pour ce style :', e); }
+    }
     model.setModified(true);
     return { done };
   },

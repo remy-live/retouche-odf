@@ -137,7 +137,16 @@ function onThreadMessage(e, onReady) {
     if (d.value) { modified = true; dirty = true; } else if (!backedUp) modified = false;
     updateState();
   }
-  else if (d.event === 'selection') { shapeSelected = d.shape; $('tools').classList.toggle('shape', shapeSelected); updateState(); }
+  else if (d.event === 'selection') {
+    shapeSelected = d.shape;
+    $('tools').classList.toggle('shape', shapeSelected);
+    // La forme vient d'être tracée : elle reçoit le style courant.
+    if (arming && shapeSelected) {
+      armDrawing(false);
+      if (Object.keys(nextStyle).length) call('shapeStyle', { props: nextStyle }).catch(fail);
+    }
+    updateState();
+  }
   else if (d.event === 'state') toolState(d);
   else if (d.id && waiting.has(d.id)) {
     const { resolve, reject } = waiting.get(d.id);
@@ -506,10 +515,20 @@ $('full-ui').addEventListener('change', async () => {
   refit();
 });
 
+// Tracé abandonné (simple clic sans glisser) : le curseur en croix ne doit pas rester.
+$('qtcanvas').addEventListener('pointerup', () => { if (arming) setTimeout(() => armDrawing(false), 1200); });
+
+// Dans Draw aussi, on peut annuler et rétablir.
+for (const [id, command] of [['btn-draw-undo', 'Undo'], ['btn-draw-redo', 'Redo']]) {
+  $(id).addEventListener('pointerdown', (ev) => ev.preventDefault());
+  $(id).addEventListener('click', () => run(command));
+}
+
 // Échap (désélectionner, abandonner un tracé) fait aussi sortir LibreOffice de son mode plein cadre :
 // une barre de titre apparaît et la page se décale. On rétablit l'affichage aussitôt.
 document.addEventListener('keyup', (ev) => {
   if (ev.key !== 'Escape' || !helper) return;
+  armDrawing(false);
   setTimeout(() => call('refull').then(refit).catch(() => {}), 150);
 }, true);
 
@@ -761,7 +780,21 @@ function toolState({ command, enabled, on, value }) {
 }
 
 /** Modifie le style des formes sélectionnées (remplissage, contour, flèches…). */
+const nextStyle = {};   // style courant : appliqué aussi aux prochaines formes tracées
+let arming = false;     // un outil de tracé attend que l'on dessine la forme
+
+function armDrawing(on) {
+  arming = on;
+  document.body.classList.toggle('arming', on);   // curseur en croix
+}
+
 function shapeStyle(props) {
+  Object.assign(nextStyle, props);
+  if (!shapeSelected) {
+    toast('Style retenu : il sera appliqué aux prochaines formes tracées.');
+    $('qtcanvas').focus();
+    return;
+  }
   call('shapeStyle', { props }).then(({ done }) => { if (!done) toast("Sélectionnez d'abord une forme."); }).catch(fail);
   $('qtcanvas').focus();
 }
@@ -850,7 +883,11 @@ function openGroup(tool, anchor) {
       b.insertAdjacentHTML('beforeend', '<span></span>');
       b.querySelector('span').textContent = inner.title;
     }
-    b.addEventListener('click', () => { if (inner.props) shapeStyle(inner.props); else run(inner.command); closePopover(); });
+    b.addEventListener('click', () => {
+      if (inner.props) shapeStyle(inner.props);
+      else { run(inner.command); if (tool.group === 'shapes') armDrawing(true); }
+      closePopover();
+    });
     list.append(b);
     if (inner.command) buttons.push([inner.command, b]);
   }

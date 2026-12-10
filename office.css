@@ -164,8 +164,7 @@ body.peek #qtcanvas { visibility: visible; }
 #bar button.icon#btn-fullscreen { border-color: var(--border); }
 body.drawing #btn-fullscreen { display: none; }
 
-/* Outils selon le contexte : texte ou forme sélectionnée. */
-#tools.shape [data-when="text"], #tools:not(.shape) [data-when="shape"] { display: none; }
+/* Style des formes : toujours présent, en couleur d'accent. */
 #tools [data-when="shape"]:not(.sep), #tools button.group[data-when="shape"] { color: var(--accent); }
 #tools .swatch-stroke { fill: var(--swatch-stroke, #1c7ed6); }
 #popover .tiles { display: grid; grid-template-columns: repeat(6, 36px); gap: 4px; }
@@ -173,3 +172,7 @@ body.drawing #btn-fullscreen { display: none; }
 #popover .tiles button:hover:not(:disabled) { background: var(--bg); }
 #popover .tiles button:disabled { opacity: .3; }
 #popover .menu hr { width: 100%; border: 0; border-top: 1px solid var(--border); margin: .25rem 0; }
+
+/* Un outil de tracé est armé : curseur en croix sur le document. */
+body.arming #qtcanvas { cursor: crosshair !important; }
+#draw-tools button.icon { border-color: var(--border); }
