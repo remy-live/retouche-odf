@@ -149,17 +149,17 @@ check(await page.evaluate(() => window.retoucheOffice.modified), 'la saisie au c
 const styled = await page.evaluate(() => document.querySelector('#tools select.font') !== null);
 if (styled) {
   await page.keyboard.press('Shift+Home');
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(1200);
   await page.selectOption('#tools select.font', 'Liberation Serif');
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(1200);
   await page.selectOption('#tools select.size', '20');
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(1200);
   await page.click('#tools button[title="Surlignage"]');
   await page.click('#popover .colors button:nth-child(1)');
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(1200);
   await page.click('#tools button[title^="Couleur de fond"]');
   await page.click('#popover .colors button:nth-child(8)');
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(1200);
   await page.click('#tools button[title="Alignement"]');
   await page.click('#popover button[title="Centrer"]');
   await page.waitForTimeout(800);

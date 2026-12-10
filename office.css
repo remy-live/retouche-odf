@@ -113,7 +113,8 @@ body.tools-on #tools { display: flex; }
 #tools .swatch { fill: var(--swatch, #c9211e); }
 #tools .swatch-highlight { fill: var(--swatch-highlight, #ffff00); }
 #tools .swatch-fill { fill: var(--swatch-fill, #a5d8ff); }
-#tools button.group { width: auto; grid-auto-flow: column; gap: 1px; padding: 0 3px 0 7px; }
+#tools button svg { display: block; }
+#tools button.group { width: auto; display: flex; align-items: center; justify-content: center; gap: 1px; padding: 0 3px 0 7px; }
 #tools button.group svg:last-child { width: 14px; height: 14px; color: var(--muted); }
 #tools select {
   flex: none; height: 32px; padding: 0 .35rem; margin-right: 4px;

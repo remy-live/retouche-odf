@@ -601,8 +601,12 @@ async function buildSelect(tool) {
   const values = tool.select === 'font' ? await fontChoices() : SIZES;
   select.replaceChildren(...values.map((v) => new Option(String(v).replace('.', ','), v)));
   select.addEventListener('change', () => {
-    if (tool.select === 'font') run('CharFontName', { 'CharFontName.FamilyName': select.value });
-    else run('FontHeight', { 'FontHeight.Height': Number(select.value) });
+    // La liste a pris le focus : on le rend d'abord au document, sinon LibreOffice ignore parfois la commande.
+    const [command, args] = tool.select === 'font'
+      ? ['CharFontName', { 'CharFontName.FamilyName': select.value }]
+      : ['FontHeight', { 'FontHeight.Height': Number(select.value) }];
+    $('qtcanvas').focus();
+    setTimeout(() => run(command, args), 120);
   });
   return select;
 }
