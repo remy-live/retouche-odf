@@ -6,6 +6,18 @@
 <meta name="color-scheme" content="light dark">
 <title>Retouche ODF – Éditeur complet</title>
 <!-- Rend la page « isolée » (nécessaire à LibreOffice WebAssembly) même si l'hébergeur n'envoie pas les en-têtes COOP/COEP. -->
+<script>
+// Version du site. Le navigateur garde les pages en mémoire une dizaine de minutes : si une version
+// plus récente est en ligne, on rafraîchit les fichiers puis la page, une seule fois.
+window.RETOUCHE_VERSION = '1796890651';
+fetch('version.txt', { cache: 'no-store' }).then((r) => (r.ok ? r.text() : '')).then((text) => {
+  const latest = text.trim();
+  if (!/^\d+$/.test(latest) || latest === window.RETOUCHE_VERSION || sessionStorage.getItem('fresh') === latest) return;
+  sessionStorage.setItem('fresh', latest);
+  const files = [location.pathname, 'app.js', 'office.js', 'office_thread.js', 'drive.js', 'fonts.js', 'store.js', 'icons.js', 'rename.js', 'odf.js', 'style.css', 'office.css'];
+  Promise.all(files.map((u) => fetch(u, { cache: 'reload' }).catch(() => {}))).then(() => location.reload());
+}).catch(() => {});
+</script>
 <script>window.coi = { coepCredentialless: () => false }; // Safari ne connaît pas « credentialless » : même réglage pour tous.</script>
 <script src="coi-serviceworker.min.js"></script>
 <script>
@@ -15,8 +27,8 @@ if (window.crossOriginIsolated === false && navigator.serviceWorker && navigator
   location.reload();
 }
 </script>
-<link rel="stylesheet" href="style.css?v=1796889048">
-<link rel="stylesheet" href="office.css?v=1796889048">
+<link rel="stylesheet" href="style.css?v=1796890651">
+<link rel="stylesheet" href="office.css?v=1796890651">
 </head>
 <body class="office">
 
@@ -96,6 +108,6 @@ if (window.crossOriginIsolated === false && navigator.serviceWorker && navigator
 <div id="toast" role="status" hidden></div>
 
 <script src="vendor/jszip.min.js"></script>
-<script type="module" src="office.js?v=1796889048"></script>
+<script type="module" src="office.js?v=1796890651"></script>
 </body>
 </html>

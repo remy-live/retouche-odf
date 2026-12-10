@@ -119,6 +119,26 @@ function closeDraw() {
   edit = null;
 }
 
+/** Style de forme par les commandes de LibreOffice (elles entrent dans son historique d'annulation).
+ *  Sur une sélection, elles la modifient ; sans sélection, elles règlent le style du prochain tracé. */
+function nativeStyle(controller, props) {
+  const arg = (Name, Value) => [new css.beans.PropertyValue({ Name, Value })];
+  const long = (n) => new zetajs.Any(zetajs.type.long, n);
+  const done = {};
+  const send = (command, name, value) => { try { done[command] = run(controller, command, arg(name, value)); } catch (e) { done[command] = String(e); } };
+  if (props.FillStyle) send('FillStyle', 'FillStyle', css.drawing.FillStyle[props.FillStyle]);
+  if (props.FillColor !== undefined && props.FillStyle !== 'NONE') send('FillColor', 'FillColor', long(props.FillColor));
+  if (props.LineStyle && props.LineStyle !== 'DASH') send('XLineStyle', 'XLineStyle', css.drawing.LineStyle[props.LineStyle]);
+  if (props.LineColor !== undefined && props.LineStyle !== 'NONE') send('XLineColor', 'XLineColor', long(props.LineColor));
+  if (props.LineWidth !== undefined) send('LineWidth', 'LineWidth', long(props.LineWidth));
+  return done;
+}
+const dashes = () => ({
+  dash: { Style: css.drawing.DashStyle.RECT, Dots: 0, DotLen: 0, Dashes: 1, DashLen: 200, Distance: 150 },
+  dot: { Style: css.drawing.DashStyle.ROUND, Dots: 1, DotLen: 0, Dashes: 0, DashLen: 0, Distance: 120 },
+});
+const NATIVE_STYLE = new Set(['FillStyle', 'FillColor', 'LineColor', 'LineWidth']);
+
 /** Envoie une commande « .uno: » ; renvoie false si LibreOffice ne la propose pas ici. */
 function run(controller, command, params = []) {
   const url = zHT.transformUrl(command);
@@ -313,34 +333,36 @@ const handlers = {
     }
     return {};
   },
-  /** Règle le style par défaut de l'outil de tracé qui vient d'être choisi, pour que l'aperçu
-   *  pendant le tracé ait déjà les bonnes couleurs. */
-  drawDefaults({ props }) {
-    const controller = (drawModel || xModel).getCurrentController();
-    const arg = (Name, Value) => [new css.beans.PropertyValue({ Name, Value })];
-    const long = (n) => new zetajs.Any(zetajs.type.long, n);
-    const done = {};
-    const send = (command, name, value) => { try { done[command] = run(controller, command, arg(name, value)); } catch (e) { done[command] = String(e); } };
-    if (props.FillStyle) send('FillStyle', 'FillStyle', css.drawing.FillStyle[props.FillStyle]);
-    if (props.FillColor !== undefined && props.FillStyle !== 'NONE') send('FillColor', 'FillColor', long(props.FillColor));
-    if (props.LineStyle) send('XLineStyle', 'XLineStyle', css.drawing.LineStyle[props.LineStyle === 'DASH' ? 'SOLID' : props.LineStyle]);
-    if (props.LineColor !== undefined) send('XLineColor', 'XLineColor', long(props.LineColor));
-    if (props.LineWidth !== undefined) send('LineWidth', 'LineWidth', long(props.LineWidth));
+  /** Nombre de formes de la page de dessin (pour les tests). */
+  /** Formes de la page et historique d'annulation (pour les tests). */
+  shapeCount() { let titles = []; try { titles = Array.from(xModel.getUndoManager().getAllUndoActionTitles()); } catch (e) { titles = [String(e)]; } return { n: xModel.getDrawPage().getCount(), titles }; },
+  /** Choisit un outil de tracé et lui donne le style courant, pour que l'aperçu pendant le tracé
+   *  ait déjà les bonnes couleurs. Une forme encore sélectionnée est d'abord désélectionnée :
+   *  sinon c'est elle qui recevrait ce style. */
+  armTool({ command, props }) {
+    const model = drawModel || xModel;
+    const controller = model.getCurrentController();
+    if (selectedShapes(model) && !drawModel) {
+      try { controller.select(controller.getViewCursor()); } catch (e) { console.warn(e); }
+    }
+    const done = { tool: run(controller, command), deselected: !selectedShapes(model) };
+    if (done.deselected) Object.assign(done, nativeStyle(controller, props));
     return done;
   },
   /** Applique des propriétés de style aux formes sélectionnées (et à celles des groupes). */
-  shapeStyle({ props }) {
+  shapeStyle({ props, record = true }) {
     const model = drawModel || xModel;
     const shapes = selectedShapes(model);
     if (!shapes) return { done: 0 };
+    // Un changement (« rouge plein » = style + couleur) ne doit compter que pour une annulation.
+    let undo = null;
+    try { undo = model.getUndoManager(); undo.enterUndoContext('Style de la forme'); } catch { undo = null; }
+    try { nativeStyle(model.getCurrentController(), props); }
+    finally { try { undo?.leaveUndoContext(); } catch (e) { console.warn(e); } }
+    // Reste ce que les commandes ne savent pas faire simplement : tirets et pointes de flèche.
+    props = Object.fromEntries(Object.entries(props).filter(([name, value]) => !NATIVE_STYLE.has(name) && !(name === 'LineStyle' && value !== 'DASH')));
+    if (!Object.keys(props).length) return { done: shapes.getCount() };
     const ENUMS = { FillStyle: css.drawing.FillStyle, LineStyle: css.drawing.LineStyle };
-    const DASHES = {
-      dash: { Style: css.drawing.DashStyle.RECT, Dots: 0, DotLen: 0, Dashes: 1, DashLen: 200, Distance: 150 },
-      dot: { Style: css.drawing.DashStyle.ROUND, Dots: 1, DotLen: 0, Dashes: 0, DashLen: 0, Distance: 120 },
-    };
-    // LibreOffice n'enregistre pas ces changements dans son historique : on y inscrit nous-mêmes
-    // de quoi les annuler et les rétablir (sinon « Annuler » sauterait à l'action précédente).
-    const steps = [];
     let done = 0;
     const apply = (shape) => {
       let inner = null;
@@ -350,7 +372,7 @@ const handlers = {
       for (const [name, value] of Object.entries(props)) {
         try {
           const v = ENUMS[name] ? ENUMS[name][value]
-            : name === 'LineDash' ? new css.drawing.LineDash(DASHES[value])
+            : name === 'LineDash' ? new css.drawing.LineDash(dashes()[value])
             : Number.isInteger(value) ? new zetajs.Any(zetajs.type.long, value) : value;
           const before = shape.getPropertyValue(name);
           shape.setPropertyValue(name, v);
@@ -362,7 +384,8 @@ const handlers = {
       done++;
     };
     for (let i = 0; i < shapes.getCount(); i++) apply(plain(shapes.getByIndex(i)));
-    if (steps.length) {
+    // record = false : retouche qui suit un tracé, elle ne doit pas compter comme une action à annuler.
+    if (steps.length && record) {
       const replay = (key, list) => { for (const s of list) { try { s.shape.setPropertyValue(s.name, s[key]); } catch (e) { console.warn(e); } } };
       try {
         model.getUndoManager().addUndoAction(zetajs.unoObject([css.document.XUndoAction], {

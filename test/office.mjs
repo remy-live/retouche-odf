@@ -168,6 +168,8 @@ if (styled) {
 }
 // Raccourcis clavier quand le focus est resté sur la barre du haut (hors du document).
 if (styled) {
+  await page.keyboard.press('End');   // quitte la sélection : la frappe ne doit pas la remplacer
+  await page.waitForTimeout(400);
   await page.keyboard.type('Q');
   await page.waitForTimeout(600);
   await page.focus('#btn-fonts');
@@ -198,6 +200,23 @@ if (styled) {
   await page.waitForTimeout(1000);
   await page.click('#tools button[title="Annuler"]');
   await page.waitForTimeout(1000);
+  // Seconde forme, la première étant encore sélectionnée : l'aperçu du tracé a déjà la bonne couleur.
+  const shapes = async () => (await page.evaluate(() => window.retoucheOffice.call('shapeCount'))).n;
+  await page.click('#tools button[title="Dessin"]');
+  await page.click('#popover button[title="Ellipse"]');
+  await page.waitForTimeout(800);
+  await page.mouse.move(800, 520); await page.mouse.down(); await page.mouse.move(950, 610, { steps: 8 });
+  await page.waitForTimeout(600);
+  const ghost = await page.screenshot({ clip: { x: 874, y: 564, width: 2, height: 2 } });
+  await page.mouse.up();
+  await page.waitForTimeout(1200);
+  const settled = await page.screenshot({ clip: { x: 874, y: 564, width: 2, height: 2 } });
+  await page.screenshot({ path: path.join(out, 'ellipse.png') });
+  check(ghost.equals(settled) && (await shapes()) === 2, "seconde forme tracée ; l'aperçu pendant le tracé avait déjà sa couleur finale");
+  const before = await shapes();
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(1200);
+  check(await shapes() === before - 1, 'un seul Ctrl+Z retire la forme qui vient d\'être tracée');
 }
 [download] = await Promise.all([page.waitForEvent('download'), page.click('#btn-save')]);
 const saved = path.join(out, 'enregistre' + path.extname(docFile));

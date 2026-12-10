@@ -143,7 +143,8 @@ function onThreadMessage(e, onReady) {
     // La forme vient d'être tracée : elle reçoit le style courant.
     if (arming && shapeSelected) {
       armDrawing(false);
-      if (Object.keys(nextStyle).length) call('shapeStyle', { props: nextStyle }).catch(fail);
+      // La forme vient d'être tracée, déjà aux bonnes couleurs ; les tirets, eux, s'ajoutent après coup.
+      if (nextStyle.LineStyle === 'DASH' && nextStyle.LineDash) call('shapeStyle', { props: { LineStyle: 'DASH', LineDash: nextStyle.LineDash }, record: false }).catch(fail);
     }
     updateState();
   }
@@ -419,7 +420,7 @@ async function start() {
       + ' · mémoire partagée ' + (typeof SharedArrayBuffer === 'undefined' ? 'indisponible' : 'disponible')
       + ' · ' + (navigator.userAgent.match(/(CriOS|FxiOS|EdgiOS|Version)\/[\d.]+/)?.[0] || 'navigateur inconnu')
       + ' · essai ' + (sessionStorage.getItem('coiRetry') ? 'refait' : 'unique')
-      + ' · version ' + (document.querySelector('script[src*="office.js"]')?.src.split('v=')[1] || '?');
+      + ' · version ' + (window.RETOUCHE_VERSION || '?');
     return;
   }
   splash('Chargement de LibreOffice…', 'La première fois, environ 100 Mo sont téléchargés ; les fois suivantes, le démarrage prend quelques secondes.');
@@ -443,7 +444,7 @@ async function start() {
       }
     } catch (e) { console.warn('Pack de langue français indisponible :', e); }
 
-    const zHM = new ZetaHelperMain('office_thread.js', { threadJsType: 'module', wasmPkg: 'free' });
+    const zHM = new ZetaHelperMain('office_thread.js?v=' + (window.RETOUCHE_VERSION || ''), { threadJsType: 'module', wasmPkg: 'free' });
     // Progression affichée sous le message : on voit si le téléchargement avance ou s'il est bloqué.
     const began = Date.now();
     let step = 'démarrage';
@@ -823,6 +824,7 @@ function armDrawing(on) {
 
 function shapeStyle(props) {
   Object.assign(nextStyle, props);
+  if (props.LineStyle && props.LineStyle !== 'DASH') delete nextStyle.LineDash;
   if (!shapeSelected) {
     toast('Style retenu : il sera appliqué aux prochaines formes tracées.');
     $('qtcanvas').focus();
@@ -920,10 +922,7 @@ function openGroup(tool, anchor) {
       if (inner.props) shapeStyle(inner.props);
       else if (tool.group === 'shapes') {
         // L'outil d'abord, puis son style par défaut : l'aperçu du tracé a ainsi les bonnes couleurs.
-        call('dispatch', { command: inner.command })
-          .then(() => (Object.keys(nextStyle).length ? call('drawDefaults', { props: nextStyle }) : null))
-          .then((r) => { if (r) console.debug('style du tracé', r); })
-          .catch(fail);
+        call('armTool', { command: inner.command, props: nextStyle }).catch(fail);
         $('qtcanvas').focus();
         armDrawing(true);
       } else run(inner.command);
