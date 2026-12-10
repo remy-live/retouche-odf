@@ -422,7 +422,7 @@ async function start() {
       + ' · version ' + (document.querySelector('script[src*="office.js"]')?.src.split('v=')[1] || '?');
     return;
   }
-  splash('Chargement de LibreOffice…', 'La première fois, environ 50 Mo sont téléchargés ; les fois suivantes, le démarrage prend quelques secondes.');
+  splash('Chargement de LibreOffice…', 'La première fois, environ 100 Mo sont téléchargés ; les fois suivantes, le démarrage prend quelques secondes.');
   watch('load', 150);
   try {
     // Fichiers à déposer dans LibreOffice avant son démarrage : polices et césure française.
@@ -444,6 +444,20 @@ async function start() {
     } catch (e) { console.warn('Pack de langue français indisponible :', e); }
 
     const zHM = new ZetaHelperMain('office_thread.js', { threadJsType: 'module', wasmPkg: 'free' });
+    // Progression affichée sous le message : on voit si le téléchargement avance ou s'il est bloqué.
+    const began = Date.now();
+    let step = 'démarrage';
+    const progress = () => {
+      if (helper || document.body.classList.contains('ready') || !$('splash-actions').hidden) return clearInterval(ticker);
+      $('splash-detail').textContent = step + ' · ' + Math.round((Date.now() - began) / 1000) + ' s';
+    };
+    const ticker = setInterval(progress, 1000);
+    zHM.Module.setStatus = (text) => {
+      const m = /\((\d+)\/(\d+)\)/.exec(text || '');
+      step = m ? 'téléchargement ' + Math.round(100 * m[1] / m[2]) + ' % (' + Math.round(m[2] / 1048576) + ' Mo)'
+        : text ? 'préparation' : 'lancement de LibreOffice';
+      progress();
+    };
     zHM.Module.onAbort = (what) => showFatal(new Error('LibreOffice s\'est arrêté : ' + what));
     zHM.Module.preRun = [() => {
       for (const [path, data] of files) {
@@ -523,6 +537,25 @@ for (const [id, command] of [['btn-draw-undo', 'Undo'], ['btn-draw-redo', 'Redo'
   $(id).addEventListener('pointerdown', (ev) => ev.preventDefault());
   $(id).addEventListener('click', () => run(command));
 }
+
+// Raccourcis clavier. Quand le document a le focus, LibreOffice les traite lui-même ; quand le focus
+// est resté sur nos barres, on les lui transmet. Ctrl+S enregistre toujours à destination (Drive, fichier).
+const SHORTCUTS = { z: 'Undo', y: 'Redo', b: 'Bold', i: 'Italic', u: 'Underline', a: 'SelectAll' };
+document.addEventListener('keydown', (ev) => {
+  if (!helper || !document.body.classList.contains('ready') || document.querySelector('dialog[open]')) return;
+  const mod = ev.ctrlKey || ev.metaKey;
+  const key = ev.key.toLowerCase();
+  if (mod && key === 's') {
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (!drawing && !$('btn-save').disabled) $('btn-save').click();
+    return;
+  }
+  if (ev.target === $('qtcanvas') || ev.target.closest?.('input, select, textarea')) return;
+  const command = mod ? (key === 'z' && ev.shiftKey ? 'Redo' : SHORTCUTS[key]) : (key === 'delete' ? 'Delete' : null);
+  if (command) { ev.preventDefault(); run(command); }
+  else if (!mod && !ev.altKey && key !== 'tab' && key !== 'enter' && key !== ' ') $('qtcanvas').focus();   // la frappe retourne au document
+}, true);
 
 // Échap (désélectionner, abandonner un tracé) fait aussi sortir LibreOffice de son mode plein cadre :
 // une barre de titre apparaît et la page se décale. On rétablit l'affichage aussitôt.
@@ -885,7 +918,15 @@ function openGroup(tool, anchor) {
     }
     b.addEventListener('click', () => {
       if (inner.props) shapeStyle(inner.props);
-      else { run(inner.command); if (tool.group === 'shapes') armDrawing(true); }
+      else if (tool.group === 'shapes') {
+        // L'outil d'abord, puis son style par défaut : l'aperçu du tracé a ainsi les bonnes couleurs.
+        call('dispatch', { command: inner.command })
+          .then(() => (Object.keys(nextStyle).length ? call('drawDefaults', { props: nextStyle }) : null))
+          .then((r) => { if (r) console.debug('style du tracé', r); })
+          .catch(fail);
+        $('qtcanvas').focus();
+        armDrawing(true);
+      } else run(inner.command);
       closePopover();
     });
     list.append(b);

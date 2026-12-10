@@ -166,6 +166,16 @@ if (styled) {
   check(await page.inputValue('#tools select.font') === 'Liberation Serif' && await page.inputValue('#tools select.size') === '20', 'les listes Police et Taille reflètent le texte sélectionné (' + await page.inputValue('#tools select.font') + ', ' + await page.inputValue('#tools select.size') + ')');
   await page.screenshot({ path: path.join(out, 'barre.png') });
 }
+// Raccourcis clavier quand le focus est resté sur la barre du haut (hors du document).
+if (styled) {
+  await page.keyboard.type('Q');
+  await page.waitForTimeout(600);
+  await page.focus('#btn-fonts');
+  await page.keyboard.press('Control+z');
+  await page.waitForFunction(() => window.retoucheOffice.toolState('Redo')?.enabled, null, { timeout: 5000 }).catch(() => {});
+  check(await page.evaluate(() => window.retoucheOffice.toolState('Redo')?.enabled), 'Ctrl+Z fonctionne même quand le focus est sur la barre');
+  await page.waitForTimeout(600);
+}
 // Dessin : une forme tracée fait apparaître les outils de style, qui s'appliquent à elle.
 if (styled) {
   await page.click('#tools button[title="Dessin"]');

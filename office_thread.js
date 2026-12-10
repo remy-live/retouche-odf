@@ -313,6 +313,21 @@ const handlers = {
     }
     return {};
   },
+  /** Règle le style par défaut de l'outil de tracé qui vient d'être choisi, pour que l'aperçu
+   *  pendant le tracé ait déjà les bonnes couleurs. */
+  drawDefaults({ props }) {
+    const controller = (drawModel || xModel).getCurrentController();
+    const arg = (Name, Value) => [new css.beans.PropertyValue({ Name, Value })];
+    const long = (n) => new zetajs.Any(zetajs.type.long, n);
+    const done = {};
+    const send = (command, name, value) => { try { done[command] = run(controller, command, arg(name, value)); } catch (e) { done[command] = String(e); } };
+    if (props.FillStyle) send('FillStyle', 'FillStyle', css.drawing.FillStyle[props.FillStyle]);
+    if (props.FillColor !== undefined && props.FillStyle !== 'NONE') send('FillColor', 'FillColor', long(props.FillColor));
+    if (props.LineStyle) send('XLineStyle', 'XLineStyle', css.drawing.LineStyle[props.LineStyle === 'DASH' ? 'SOLID' : props.LineStyle]);
+    if (props.LineColor !== undefined) send('XLineColor', 'XLineColor', long(props.LineColor));
+    if (props.LineWidth !== undefined) send('LineWidth', 'LineWidth', long(props.LineWidth));
+    return done;
+  },
   /** Applique des propriétés de style aux formes sélectionnées (et à celles des groupes). */
   shapeStyle({ props }) {
     const model = drawModel || xModel;
