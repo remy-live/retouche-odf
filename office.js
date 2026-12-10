@@ -141,10 +141,17 @@ function onThreadMessage(e, onReady) {
     shapeSelected = d.shape;
     $('tools').classList.toggle('shape', shapeSelected);
     // La forme vient d'être tracée : elle reçoit le style courant.
-    if (arming && shapeSelected) {
-      armDrawing(false);
+    // LibreOffice signale plusieurs fois la même forme : on ne la traite qu'une fois.
+    if (arming && shapeSelected && !settling) {
+      settling = true;
+      lastDrawn = Date.now();
       // La forme vient d'être tracée, déjà aux bonnes couleurs ; les tirets, eux, s'ajoutent après coup.
-      if (nextStyle.LineStyle === 'DASH' && nextStyle.LineDash) call('shapeStyle', { props: { LineStyle: 'DASH', LineDash: nextStyle.LineDash }, record: false }).catch(fail);
+      const dashed = nextStyle.LineStyle === 'DASH' && nextStyle.LineDash
+        ? call('shapeStyle', { props: { LineStyle: 'DASH', LineDash: nextStyle.LineDash }, record: false }) : Promise.resolve();
+      // Tracé à la suite : le même outil est repris aussitôt (sauf la zone de texte, où l'on tape).
+      const done = () => { settling = false; lastDrawn = Date.now(); };
+      if (repeatTool && lastTool && lastTool !== 'DrawText') dashed.then(() => call('armTool', { command: lastTool, props: {} })).catch(fail).finally(done);   // le style de l'outil est déjà réglé
+      else { armDrawing(false); dashed.catch(fail).finally(done); }
     }
     updateState();
   }
@@ -531,7 +538,9 @@ $('full-ui').addEventListener('change', async () => {
 });
 
 // Tracé abandonné (simple clic sans glisser) : le curseur en croix ne doit pas rester.
-$('qtcanvas').addEventListener('pointerup', () => { if (arming) setTimeout(() => armDrawing(false), 1200); });
+$('qtcanvas').addEventListener('pointerup', () => {
+  if (arming) setTimeout(() => { if (Date.now() - lastDrawn > 2500) armDrawing(false); }, 1200);
+});
 
 // Dans Draw aussi, on peut annuler et rétablir.
 for (const [id, command] of [['btn-draw-undo', 'Undo'], ['btn-draw-redo', 'Redo']]) {
@@ -641,6 +650,7 @@ const TOOL_GROUPS = [
       { command: 'CalloutShapes.cloud-callout', icon: 'cloudCallout', title: 'Bulle de pensée' },
       { command: 'DrawText', icon: 'textbox', title: 'Zone de texte' },
     ] },
+    { toggle: 'repeat', icon: 'repeat', title: 'Tracer à la suite : garder le même outil (Échap pour arrêter)' },
   ] },
   // Style du dessin : ces outils n'apparaissent que lorsqu'une forme est sélectionnée.
   { writer: true, when: 'shape', tools: [
@@ -761,6 +771,17 @@ async function buildTools() {
         button.addEventListener('click', () => run(tool.command));
         toolButtons.set(tool.command, button);
         commands.push(tool.command);
+      } else if (tool.toggle) {
+        button.classList.toggle('on', repeatTool);
+        button.setAttribute('aria-pressed', String(repeatTool));
+        button.addEventListener('click', () => {
+          repeatTool = !repeatTool;
+          localStorage.setItem('repeatTool', repeatTool ? '1' : '0');
+          button.classList.toggle('on', repeatTool);
+          button.setAttribute('aria-pressed', String(repeatTool));
+          toast(repeatTool ? "Tracé à la suite activé : l'outil choisi reste actif, Échap pour arrêter." : 'Tracé à la suite désactivé.');
+          $('qtcanvas').focus();
+        });
       } else if (tool.colors) {
         button.addEventListener('click', () => openColors(tool, button));
       } else {
@@ -817,15 +838,25 @@ function toolState({ command, enabled, on, value }) {
 const nextStyle = {};   // style courant : appliqué aussi aux prochaines formes tracées
 let arming = false;     // un outil de tracé attend que l'on dessine la forme
 
-function armDrawing(on) {
+let lastTool = null;    // dernier outil de tracé choisi
+let lastDrawn = 0;      // moment où la dernière forme a été tracée
+let settling = false;   // la forme tracée est en cours de finition (tirets, reprise de l'outil)
+let repeatTool = localStorage.getItem('repeatTool') === '1';   // « tracer à la suite »
+
+function armDrawing(on, command = lastTool) {
   arming = on;
-  document.body.classList.toggle('arming', on);   // curseur en croix
+  if (on) lastTool = command;
+  // Curseur en croix pour tracer, curseur de texte pour la zone de texte.
+  document.body.classList.toggle('arming', on && command !== 'DrawText');
+  document.body.classList.toggle('arming-text', on && command === 'DrawText');
 }
 
 function shapeStyle(props) {
   Object.assign(nextStyle, props);
   if (props.LineStyle && props.LineStyle !== 'DASH') delete nextStyle.LineDash;
   if (!shapeSelected) {
+    // Un outil attend déjà d'être utilisé : il prend ce style tout de suite.
+    if (arming && lastTool) call('armTool', { command: lastTool, props: nextStyle }).catch(fail);
     toast('Style retenu : il sera appliqué aux prochaines formes tracées.');
     $('qtcanvas').focus();
     return;
@@ -924,7 +955,7 @@ function openGroup(tool, anchor) {
         // L'outil d'abord, puis son style par défaut : l'aperçu du tracé a ainsi les bonnes couleurs.
         call('armTool', { command: inner.command, props: nextStyle }).catch(fail);
         $('qtcanvas').focus();
-        armDrawing(true);
+        armDrawing(true, inner.command);
       } else run(inner.command);
       closePopover();
     });

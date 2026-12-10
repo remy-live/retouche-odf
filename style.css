@@ -115,7 +115,7 @@ select { font: inherit; color: inherit; border: 1px solid var(--border); border-
 
 .browser-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 button.icon { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; }
-.crumbs { flex: 1 1 14rem; display: flex; flex-wrap: wrap; align-items: center; gap: .15rem; font-size: .92rem; min-height: 1.6rem; }
+.crumbs { flex: 1 1 14rem; min-width: 0; overflow: hidden; white-space: nowrap; display: flex; flex-wrap: nowrap; align-items: center; gap: .15rem; font-size: .92rem; min-height: 1.6rem; }
 .crumbs button { border: 0; background: transparent; padding: .15rem .35rem; border-radius: 6px; color: var(--accent); }
 .crumbs button:last-child { color: var(--text); font-weight: 600; cursor: default; }
 .crumbs .sep { color: var(--muted); }
@@ -216,3 +216,8 @@ dialog h2 { font-size: 1.05rem; margin: 0 0 .5rem; }
 /* Le nom du document se renomme d'un clic. */
 #doc-name { cursor: pointer; border-radius: 6px; padding: 2px 6px; margin-inline: -6px; }
 #doc-name:hover, #doc-name:focus-visible { background: color-mix(in srgb, currentColor 12%, transparent); outline: none; }
+
+/* Chargement d'un dossier : la liste reste en place, estompée. */
+#drive-list.loading { opacity: .45; pointer-events: none; transition: opacity .15s .1s; }
+.crumbs button { flex: none; }
+.crumbs button:last-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }

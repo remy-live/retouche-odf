@@ -9,7 +9,7 @@
 <script>
 // Version du site. Le navigateur garde les pages en mémoire une dizaine de minutes : si une version
 // plus récente est en ligne, on rafraîchit les fichiers puis la page, une seule fois.
-window.RETOUCHE_VERSION = '1796890651';
+window.RETOUCHE_VERSION = '1796894037';
 fetch('version.txt', { cache: 'no-store' }).then((r) => (r.ok ? r.text() : '')).then((text) => {
   const latest = text.trim();
   if (!/^\d+$/.test(latest) || latest === window.RETOUCHE_VERSION || sessionStorage.getItem('fresh') === latest) return;
@@ -27,8 +27,8 @@ if (window.crossOriginIsolated === false && navigator.serviceWorker && navigator
   location.reload();
 }
 </script>
-<link rel="stylesheet" href="style.css?v=1796890651">
-<link rel="stylesheet" href="office.css?v=1796890651">
+<link rel="stylesheet" href="style.css?v=1796894037">
+<link rel="stylesheet" href="office.css?v=1796894037">
 </head>
 <body class="office">
 
@@ -108,6 +108,6 @@ if (window.crossOriginIsolated === false && navigator.serviceWorker && navigator
 <div id="toast" role="status" hidden></div>
 
 <script src="vendor/jszip.min.js"></script>
-<script type="module" src="office.js?v=1796890651"></script>
+<script type="module" src="office.js?v=1796894037"></script>
 </body>
 </html>

@@ -176,3 +176,4 @@ body.drawing #btn-fullscreen { display: none; }
 /* Un outil de tracé est armé : curseur en croix sur le document. */
 body.arming #qtcanvas { cursor: crosshair !important; }
 #draw-tools button.icon { border-color: var(--border); }
+body.arming-text #qtcanvas { cursor: text !important; }

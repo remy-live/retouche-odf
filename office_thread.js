@@ -345,7 +345,9 @@ const handlers = {
     if (selectedShapes(model) && !drawModel) {
       try { controller.select(controller.getViewCursor()); } catch (e) { console.warn(e); }
     }
-    const done = { tool: run(controller, command), deselected: !selectedShapes(model) };
+    // Retour au mode sélection d'abord : choisir un outil déjà actif le désactiverait.
+    const reset = run(controller, 'SelectObject');
+    const done = { reset, tool: run(controller, command), deselected: !selectedShapes(model) };
     if (done.deselected) Object.assign(done, nativeStyle(controller, props));
     return done;
   },
@@ -363,6 +365,8 @@ const handlers = {
     props = Object.fromEntries(Object.entries(props).filter(([name, value]) => !NATIVE_STYLE.has(name) && !(name === 'LineStyle' && value !== 'DASH')));
     if (!Object.keys(props).length) return { done: shapes.getCount() };
     const ENUMS = { FillStyle: css.drawing.FillStyle, LineStyle: css.drawing.LineStyle };
+    // LibreOffice n'inscrit pas ces changements dans son historique : on note de quoi les annuler.
+    const steps = [];
     let done = 0;
     const apply = (shape) => {
       let inner = null;

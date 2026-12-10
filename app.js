@@ -180,7 +180,10 @@ async function refresh() {
   $('btn-forget').hidden = !!text || place.kind !== 'local' || place.path.length > 0;
   $('btn-open-file').hidden = !!text || place.kind !== 'local';
   if (!text) renderPath();
-  status.textContent = 'Chargement…';
+  // Pendant le chargement, la liste précédente reste en place, estompée : rien ne saute à l'écran.
+  if (ul.children.length) status.textContent = '';
+  else status.textContent = 'Chargement…';
+  ul.classList.add('loading');
   try {
     let items;
     if (text) {
@@ -194,6 +197,7 @@ async function refresh() {
       if (folder && await folder.handle.queryPermission({ mode: 'read' }) !== 'granted') {
         // Le navigateur redemande l'autorisation à chaque session : elle doit suivre un clic.
         if (turn !== listing) return;
+        ul.classList.remove('loading');
         ul.replaceChildren();
         status.textContent = 'Le navigateur demande de confirmer l’accès au dossier « ' + folder.name + ' ».';
         $('btn-allow').hidden = false;
@@ -210,6 +214,7 @@ async function refresh() {
         : await drive.listRecent();
     }
     if (turn !== listing) return; // une demande plus récente est en cours
+    ul.classList.remove('loading');
     items = items.map((f) => ({ source: 'drive', folder: f.folder ?? drive.isFolder(f), ...f }));
     const byDate = $('drive-sort').value === 'date' || (!text && place.kind === 'drive' && place.view === 'recent' && !place.path.length);
     items.sort((a, b) => b.folder - a.folder || (byDate
@@ -224,6 +229,7 @@ async function refresh() {
   } catch (e) {
     if (turn !== listing) return;
     status.textContent = '';
+    ul.classList.remove('loading');
     ul.replaceChildren();
     if (e.expired) { status.textContent = 'Session Google expirée.'; return drive.connectByRedirect(); }
     if (place.kind === 'local' && e.name === 'NotFoundError') { status.textContent = 'Ce dossier est introuvable (déplacé ou renommé ?).'; return; }

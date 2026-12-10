@@ -213,10 +213,31 @@ if (styled) {
   const settled = await page.screenshot({ clip: { x: 874, y: 564, width: 2, height: 2 } });
   await page.screenshot({ path: path.join(out, 'ellipse.png') });
   check(ghost.equals(settled) && (await shapes()) === 2, "seconde forme tracée ; l'aperçu pendant le tracé avait déjà sa couleur finale");
+  // Tracer à la suite : trois traits sans rechoisir l'outil, puis Échap.
+  await page.click('#tools button[title^="Tracer à la suite"]');
+  await page.click('#tools button[title="Dessin"]');
+  await page.click('#popover button[title="Ligne"]');
+  await page.waitForTimeout(800);
+  const start = await shapes();
+  for (const y of [700, 730, 760]) {
+    await page.mouse.move(500, y); await page.mouse.down(); await page.mouse.move(700, y, { steps: 6 }); await page.mouse.up();
+    await page.waitForTimeout(1500);
+  }
+  check(await shapes() === start + 3 && await page.evaluate(() => document.body.classList.contains('arming')), 'tracer à la suite : trois traits de rang, l\'outil reste actif');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(1000);
+  check(!await page.evaluate(() => document.body.classList.contains('arming')), 'Échap arrête le tracé à la suite');
+  await page.click('#tools button[title^="Tracer à la suite"]');
+  await page.click('#tools button[title="Dessin"]');
+  await page.click('#popover button[title="Zone de texte"]');
+  await page.waitForTimeout(600);
+  check(await page.evaluate(() => getComputedStyle(document.getElementById('qtcanvas')).cursor) === 'text', 'zone de texte : curseur de texte');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(1000);
   const before = await shapes();
   await page.keyboard.press('Control+z');
   await page.waitForTimeout(1200);
-  check(await shapes() === before - 1, 'un seul Ctrl+Z retire la forme qui vient d\'être tracée');
+  check(await shapes() === before - 1, 'un seul Ctrl+Z retire la dernière forme tracée');
 }
 [download] = await Promise.all([page.waitForEvent('download'), page.click('#btn-save')]);
 const saved = path.join(out, 'enregistre' + path.extname(docFile));
