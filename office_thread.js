@@ -301,6 +301,50 @@ const handlers = {
     } catch (e) { console.warn('Surlignage impossible :', e); }
     return { done };
   },
+  /** Échap fait quitter le mode plein cadre de LibreOffice : on le rétablit. */
+  refull() {
+    for (const model of [xModel, drawModel]) {
+      if (!model) continue;
+      try {
+        const win = model.getCurrentController().getFrame().getContainerWindow();
+        win.FullScreen = false;
+        win.FullScreen = true;
+      } catch (e) { console.warn(e); }
+    }
+    return {};
+  },
+  /** Applique des propriétés de style aux formes sélectionnées (et à celles des groupes). */
+  shapeStyle({ props }) {
+    const model = drawModel || xModel;
+    const shapes = selectedShapes(model);
+    if (!shapes) return { done: 0 };
+    const ENUMS = { FillStyle: css.drawing.FillStyle, LineStyle: css.drawing.LineStyle };
+    const DASHES = {
+      dash: { Style: css.drawing.DashStyle.RECT, Dots: 0, DotLen: 0, Dashes: 1, DashLen: 200, Distance: 150 },
+      dot: { Style: css.drawing.DashStyle.ROUND, Dots: 1, DotLen: 0, Dashes: 0, DashLen: 0, Distance: 120 },
+    };
+    let done = 0;
+    const apply = (shape) => {
+      let inner = null;
+      try { inner = shape.queryInterface(zetajs.type.interface(css.drawing.XShapes)); } catch { /* forme simple */ }
+      inner = inner && plain(inner);
+      if (inner && inner.getCount) { for (let i = 0; i < inner.getCount(); i++) apply(plain(inner.getByIndex(i))); return; }
+      for (const [name, value] of Object.entries(props)) {
+        try {
+          const v = ENUMS[name] ? ENUMS[name][value]
+            : name === 'LineDash' ? new css.drawing.LineDash(DASHES[value])
+            : Number.isInteger(value) ? new zetajs.Any(zetajs.type.long, value) : value;
+          shape.setPropertyValue(name, v);
+          // Une flèche trop fine ne se voit pas : on lui donne une taille correcte.
+          if (value && (name === 'LineEndName' || name === 'LineStartName')) shape.setPropertyValue(name.replace('Name', 'Width'), new zetajs.Any(zetajs.type.long, 300));
+        } catch (e) { console.warn('Style « ' + name + ' » refusé :', e); }
+      }
+      done++;
+    };
+    for (let i = 0; i < shapes.getCount(); i++) apply(plain(shapes.getByIndex(i)));
+    model.setModified(true);
+    return { done };
+  },
   /** Suit l'état de commandes (active ? disponible ?) pour refléter la mise en forme du texte. */
   watch({ commands }) {
     const controller = xModel.getCurrentController();

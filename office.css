@@ -114,7 +114,7 @@ body.tools-on #tools { display: flex; }
 #tools .swatch-highlight { fill: var(--swatch-highlight, #ffff00); }
 #tools .swatch-fill { fill: var(--swatch-fill, #a5d8ff); }
 #tools button svg { display: block; }
-#tools button.group { width: auto; display: flex; align-items: center; justify-content: center; gap: 1px; padding: 0 3px 0 7px; }
+#tools button.group { margin: 0; font-size: inherit; text-transform: none; letter-spacing: 0; color: var(--text); width: auto; display: flex; align-items: center; justify-content: center; gap: 1px; padding: 0 3px 0 7px; }
 #tools button.group svg:last-child { width: 14px; height: 14px; color: var(--muted); }
 #tools select {
   flex: none; height: 32px; padding: 0 .35rem; margin-right: 4px;
@@ -163,3 +163,13 @@ body.peek #splash { display: none; }
 body.peek #qtcanvas { visibility: visible; }
 #bar button.icon#btn-fullscreen { border-color: var(--border); }
 body.drawing #btn-fullscreen { display: none; }
+
+/* Outils selon le contexte : texte ou forme sélectionnée. */
+#tools.shape [data-when="text"], #tools:not(.shape) [data-when="shape"] { display: none; }
+#tools [data-when="shape"]:not(.sep), #tools button.group[data-when="shape"] { color: var(--accent); }
+#tools .swatch-stroke { fill: var(--swatch-stroke, #1c7ed6); }
+#popover .tiles { display: grid; grid-template-columns: repeat(6, 36px); gap: 4px; }
+#popover .tiles button { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--text); }
+#popover .tiles button:hover:not(:disabled) { background: var(--bg); }
+#popover .tiles button:disabled { opacity: .3; }
+#popover .menu hr { width: 100%; border: 0; border-top: 1px solid var(--border); margin: .25rem 0; }

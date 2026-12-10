@@ -137,7 +137,7 @@ function onThreadMessage(e, onReady) {
     if (d.value) { modified = true; dirty = true; } else if (!backedUp) modified = false;
     updateState();
   }
-  else if (d.event === 'selection') { shapeSelected = d.shape; updateState(); }
+  else if (d.event === 'selection') { shapeSelected = d.shape; $('tools').classList.toggle('shape', shapeSelected); updateState(); }
   else if (d.event === 'state') toolState(d);
   else if (d.id && waiting.has(d.id)) {
     const { resolve, reject } = waiting.get(d.id);
@@ -506,6 +506,13 @@ $('full-ui').addEventListener('change', async () => {
   refit();
 });
 
+// Échap (désélectionner, abandonner un tracé) fait aussi sortir LibreOffice de son mode plein cadre :
+// une barre de titre apparaît et la page se décale. On rétablit l'affichage aussitôt.
+document.addEventListener('keyup', (ev) => {
+  if (ev.key !== 'Escape' || !helper) return;
+  setTimeout(() => call('refull').then(refit).catch(() => {}), 150);
+}, true);
+
 // ---------- Barre d'outils de l'interface épurée ----------
 
 // Chaque outil envoie une commande LibreOffice (« .uno:… »). Les outils qui vont ensemble
@@ -527,7 +534,7 @@ const TOOL_GROUPS = [
     { colors: 'CharBackColor', icon: 'highlight', title: 'Surlignage', swatch: '--swatch-highlight', none: 'Aucun surlignage' },
     { colors: 'BackgroundColor', icon: 'fill', title: 'Couleur de fond (paragraphe ou cellules)', swatch: '--swatch-fill', none: 'Aucun fond' },
   ] },
-  { writer: true, tools: [
+  { writer: true, when: 'text', tools: [
     { group: 'align', icon: 'left', title: 'Alignement', reflect: true, tools: [
       { command: 'LeftPara', icon: 'left', title: 'Aligner à gauche' },
       { command: 'CenterPara', icon: 'center', title: 'Centrer' },
@@ -537,7 +544,7 @@ const TOOL_GROUPS = [
     { command: 'DefaultBullet', icon: 'bullets', title: 'Liste à puces' },
     { command: 'DefaultNumbering', icon: 'numbers', title: 'Liste numérotée' },
   ] },
-  { writer: true, tools: [
+  { writer: true, when: 'text', tools: [
     { group: 'table', icon: 'table', title: 'Tableau', grid: true, tools: [
       { command: 'InsertRowsAfter', icon: 'rowAdd', title: 'Ajouter une ligne en dessous' },
       { command: 'InsertColumnsAfter', icon: 'colAdd', title: 'Ajouter une colonne à droite' },
@@ -545,13 +552,80 @@ const TOOL_GROUPS = [
       { command: 'DeleteColumns', icon: 'colDelete', title: 'Supprimer la colonne' },
       { command: 'MergeCells', icon: 'merge', title: 'Fusionner les cellules sélectionnées' },
     ] },
-    { group: 'shapes', icon: 'shapes', title: 'Dessin', tools: [
-      { command: 'Line', icon: 'line', title: 'Tracer une ligne' },
-      { command: 'Rect', icon: 'rect', title: 'Tracer un rectangle' },
-      { command: 'Ellipse', icon: 'ellipse', title: 'Tracer une ellipse' },
+    { command: 'InsertPagebreak', icon: 'pagebreak', title: 'Saut de page' },
+  ] },
+  { writer: true, tools: [
+    { group: 'shapes', icon: 'shapes', title: 'Dessin', tiles: true, tools: [
+      { command: 'Line', icon: 'line', title: 'Ligne' },
+      { command: 'LineArrowEnd', icon: 'arrowLine', title: 'Flèche' },
+      { command: 'LineArrows', icon: 'arrowBoth', title: 'Double flèche' },
+      { command: 'Polygon_Unfilled', icon: 'polyline', title: 'Ligne brisée (double-clic pour finir)' },
+      { command: 'Bezier_Unfilled', icon: 'curve', title: 'Courbe (double-clic pour finir)' },
+      { command: 'Freeline_Unfilled', icon: 'freehand', title: 'Tracé à main levée' },
+      { command: 'Rect', icon: 'rect', title: 'Rectangle' },
+      { command: 'BasicShapes.round-rectangle', icon: 'roundRect', title: 'Rectangle arrondi' },
+      { command: 'BasicShapes.quadrat', icon: 'square', title: 'Carré' },
+      { command: 'Ellipse', icon: 'ellipse', title: 'Ellipse' },
+      { command: 'BasicShapes.circle', icon: 'circle', title: 'Cercle' },
+      { command: 'Arc', icon: 'arc', title: 'Arc de cercle' },
+      { command: 'Pie', icon: 'pie', title: 'Secteur' },
+      { command: 'BasicShapes.isosceles-triangle', icon: 'triangle', title: 'Triangle isocèle' },
+      { command: 'BasicShapes.right-triangle', icon: 'rightTriangle', title: 'Triangle rectangle' },
+      { command: 'BasicShapes.diamond', icon: 'diamond', title: 'Losange' },
+      { command: 'BasicShapes.parallelogram', icon: 'parallelogram', title: 'Parallélogramme' },
+      { command: 'BasicShapes.trapezoid', icon: 'trapezoid', title: 'Trapèze' },
+      { command: 'BasicShapes.pentagon', icon: 'pentagon', title: 'Pentagone' },
+      { command: 'BasicShapes.hexagon', icon: 'hexagon', title: 'Hexagone' },
+      { command: 'BasicShapes.octagon', icon: 'octagon', title: 'Octogone' },
+      { command: 'BasicShapes.cube', icon: 'cube', title: 'Pavé droit' },
+      { command: 'BasicShapes.can', icon: 'cylinder', title: 'Cylindre' },
+      { command: 'BasicShapes.cross', icon: 'cross', title: 'Croix' },
+      { command: 'StarShapes.star5', icon: 'star5', title: 'Étoile' },
+      { command: 'ArrowShapes.right-arrow', icon: 'blockArrow', title: 'Flèche pleine' },
+      { command: 'ArrowShapes.left-right-arrow', icon: 'blockArrowBoth', title: 'Double flèche pleine' },
+      { command: 'SymbolShapes.brace-pair', icon: 'braces', title: 'Accolades' },
+      { command: 'CalloutShapes.rectangular-callout', icon: 'callout', title: 'Bulle' },
+      { command: 'CalloutShapes.cloud-callout', icon: 'cloudCallout', title: 'Bulle de pensée' },
       { command: 'DrawText', icon: 'textbox', title: 'Zone de texte' },
     ] },
-    { command: 'InsertPagebreak', icon: 'pagebreak', title: 'Saut de page' },
+  ] },
+  // Style du dessin : ces outils n'apparaissent que lorsqu'une forme est sélectionnée.
+  { writer: true, when: 'shape', tools: [
+    { colors: 'FillColor', shape: true, icon: 'fill', title: 'Remplissage de la forme', swatch: '--swatch-fill', none: 'Aucun remplissage' },
+    { colors: 'LineColor', shape: true, icon: 'stroke', title: 'Couleur du contour', swatch: '--swatch-stroke', none: 'Aucun contour' },
+    { group: 'stroke', icon: 'strokeWidth', title: 'Trait : épaisseur, pointillés, flèches', tools: [
+      { props: { LineWidth: 18 }, icon: 'w1', title: 'Fin (0,5 pt)' },
+      { props: { LineWidth: 35 }, icon: 'w2', title: 'Normal (1 pt)' },
+      { props: { LineWidth: 71 }, icon: 'w3', title: 'Épais (2 pt)' },
+      { props: { LineWidth: 141 }, icon: 'w4', title: 'Très épais (4 pt)' },
+      { rule: true },
+      { props: { LineStyle: 'SOLID' }, icon: 'w2', title: 'Trait continu' },
+      { props: { LineStyle: 'DASH', LineDash: 'dash' }, icon: 'dash', title: 'Tirets' },
+      { props: { LineStyle: 'DASH', LineDash: 'dot' }, icon: 'dots', title: 'Pointillés' },
+      { rule: true },
+      { props: { LineStartName: '', LineEndName: '' }, icon: 'line', title: 'Sans flèche' },
+      { props: { LineStartName: '', LineEndName: 'Arrow' }, icon: 'arrowLine', title: 'Flèche à la fin' },
+      { props: { LineStartName: 'Arrow', LineEndName: 'Arrow' }, icon: 'arrowBoth', title: 'Flèche aux deux bouts' },
+    ] },
+    { group: 'arrange', icon: 'layers', title: 'Disposition', tools: [
+      { command: 'BringToFront', icon: 'toFront', title: 'Mettre au premier plan' },
+      { command: 'ObjectForwardOne', icon: 'forwardOne', title: "Avancer d'un cran" },
+      { command: 'ObjectBackOne', icon: 'backOne', title: "Reculer d'un cran" },
+      { command: 'SendToBack', icon: 'toBack', title: "Mettre à l'arrière-plan" },
+      { rule: true },
+      { command: 'FormatGroup', icon: 'group', title: 'Grouper les formes sélectionnées' },
+      { command: 'FormatUngroup', icon: 'ungroup', title: 'Dissocier le groupe' },
+      { rule: true },
+      { command: 'FlipHorizontal', icon: 'flipH', title: 'Retourner horizontalement' },
+      { command: 'FlipVertical', icon: 'flipV', title: 'Retourner verticalement' },
+      { command: 'ToggleObjectRotateMode', icon: 'rotate', title: 'Pivoter (poignées de rotation)' },
+    ] },
+    { group: 'wrap', icon: 'wrap', title: 'Habillage par le texte', tools: [
+      { command: 'WrapOff', icon: 'wrapNone', title: 'Texte au-dessus et en dessous' },
+      { command: 'WrapOn', icon: 'wrap', title: 'Texte autour de la forme' },
+      { command: 'WrapThrough', icon: 'wrapThrough', title: 'Forme par-dessus le texte' },
+    ] },
+    { command: 'Delete', icon: 'trash', title: 'Supprimer la forme' },
   ] },
   { tools: [
     { command: 'ZoomMinus', icon: 'zoomOut', title: "Réduire l'affichage" },
@@ -618,7 +692,8 @@ async function buildTools() {
   const commands = [];
   for (const group of TOOL_GROUPS) {
     if (group.writer && docKind !== 'writer') continue;
-    if (bar.children.length) bar.append(Object.assign(document.createElement('span'), { className: 'sep' }));
+    const first = bar.children.length;
+    if (first) bar.append(Object.assign(document.createElement('span'), { className: 'sep' }));
     for (const tool of group.tools) {
       if (tool.writer && docKind !== 'writer') continue;
       if (tool.select) {
@@ -639,11 +714,13 @@ async function buildTools() {
         button.classList.add('group');
         button.insertAdjacentHTML('beforeend', ICONS.caret);
         button.addEventListener('click', () => openGroup(tool, button));
-        for (const inner of tool.tools) { groupOf.set(inner.command, { tool, button }); commands.push(inner.command); }
+        for (const inner of tool.tools) if (inner.command) { groupOf.set(inner.command, { tool, button }); commands.push(inner.command); }
       }
       bar.append(button);
     }
+    if (group.when) for (const el of [...bar.children].slice(first)) el.dataset.when = group.when;
   }
+  bar.classList.toggle('shape', shapeSelected);
   // LibreOffice nous dira quels outils sont actifs (gras…) ou indisponibles (ligne hors tableau…).
   const { unknown } = await call('watch', { commands });
   for (const command of unknown) {
@@ -662,7 +739,8 @@ function applyState(button, state) {
 }
 
 function toolState({ command, enabled, on, value }) {
-  const state = { enabled, on, value };
+  // Formes prédéfinies (« BasicShapes.diamond ») : LibreOffice n'annonce pas leur disponibilité, elles sont toujours proposées.
+  const state = { enabled: enabled || command.includes('.'), on, value };
   toolStates.set(command, state);
   if (toolButtons.has(command)) applyState(toolButtons.get(command), state);
   if (popButtons.has(command)) applyState(popButtons.get(command), state);
@@ -680,6 +758,12 @@ function toolState({ command, enabled, on, value }) {
     const inner = group.tool.tools.find((t) => t.command === command);
     group.button.innerHTML = ICONS[inner.icon] + ICONS.caret;
   }
+}
+
+/** Modifie le style des formes sélectionnées (remplissage, contour, flèches…). */
+function shapeStyle(props) {
+  call('shapeStyle', { props }).then(({ done }) => { if (!done) toast("Sélectionnez d'abord une forme."); }).catch(fail);
+  $('qtcanvas').focus();
 }
 
 function showPopover(kind, anchor, ...content) {
@@ -702,13 +786,16 @@ function openColors(tool, anchor) {
     $('tools').style.setProperty(tool.swatch, color || 'transparent');
     // -1 : « automatique / aucun » pour LibreOffice.
     const value = color ? parseInt(color.slice(1), 16) : -1;
-    if (tool.colors === 'CharBackColor') {
+    if (tool.shape) {
+      const kind = tool.colors === 'FillColor' ? 'FillStyle' : 'LineStyle';
+      shapeStyle(color ? { [kind]: 'SOLID', [tool.colors]: value } : { [kind]: 'NONE' });
+    } else if (tool.colors === 'CharBackColor') {
       call('highlight', { color: value }).then(({ done }) => { if (!done) toast('Sélectionnez d’abord le texte à surligner.'); }).catch(fail);
       $('qtcanvas').focus();
     } else run(tool.colors, { [tool.colors]: value });
     closePopover();
   };
-  for (const color of tool.none ? SOFT_COLORS : COLORS) {
+  for (const color of tool.shape ? [...COLORS, ...SOFT_COLORS] : tool.none ? SOFT_COLORS : COLORS) {
     const b = document.createElement('button');
     b.style.background = color;
     b.title = color;
@@ -754,16 +841,20 @@ function openGroup(tool, anchor) {
     const title = popTitle('Insérer un tableau');
     content.push(title, tableGrid(title));
   }
-  const list = Object.assign(document.createElement('div'), { className: 'menu' });
+  const list = Object.assign(document.createElement('div'), { className: tool.tiles ? 'tiles' : 'menu' });
   const buttons = [];
   for (const inner of tool.tools) {
+    if (inner.rule) { list.append(document.createElement('hr')); continue; }
     const b = toolButton(inner);
-    b.insertAdjacentHTML('beforeend', '<span></span>');
-    b.querySelector('span').textContent = inner.title;
-    b.addEventListener('click', () => { run(inner.command); closePopover(); });
+    if (!tool.tiles) {
+      b.insertAdjacentHTML('beforeend', '<span></span>');
+      b.querySelector('span').textContent = inner.title;
+    }
+    b.addEventListener('click', () => { if (inner.props) shapeStyle(inner.props); else run(inner.command); closePopover(); });
     list.append(b);
-    buttons.push([inner.command, b]);
+    if (inner.command) buttons.push([inner.command, b]);
   }
+  if (tool.tiles) content.push(popTitle(tool.title));
   content.push(list);
   showPopover(tool.group, anchor, ...content);
   for (const [command, b] of buttons) { popButtons.set(command, b); applyState(b, toolStates.get(command)); }
@@ -1024,6 +1115,6 @@ $('btn-back').addEventListener('click', () => {
 window.addEventListener('beforeunload', (ev) => { if (modified) ev.preventDefault(); });
 
 // Accès direct pour les tests automatisés.
-window.retoucheOffice = { call, backup: () => withBusy(backup, true), get shapeSelected() { return shapeSelected; }, get drawing() { return drawing; }, get modified() { return modified; }, get ready() { return document.body.classList.contains('ready'); } };
+window.retoucheOffice = { call, backup: () => withBusy(backup, true), get shapeSelected() { return shapeSelected; }, get drawing() { return drawing; }, get modified() { return modified; }, toolState: (c) => toolStates.get(c), get ready() { return document.body.classList.contains('ready'); } };
 
 prepare().catch(showFatal);

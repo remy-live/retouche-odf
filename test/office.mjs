@@ -166,11 +166,28 @@ if (styled) {
   check(await page.inputValue('#tools select.font') === 'Liberation Serif' && await page.inputValue('#tools select.size') === '20', 'les listes Police et Taille reflètent le texte sélectionné (' + await page.inputValue('#tools select.font') + ', ' + await page.inputValue('#tools select.size') + ')');
   await page.screenshot({ path: path.join(out, 'barre.png') });
 }
+// Dessin : une forme tracée fait apparaître les outils de style, qui s'appliquent à elle.
+if (styled) {
+  await page.click('#tools button[title="Dessin"]');
+  await page.click('#popover button[title="Losange"]');
+  await page.waitForTimeout(500);
+  await page.mouse.move(500, 520); await page.mouse.down(); await page.mouse.move(650, 610, { steps: 8 }); await page.mouse.up();
+  await page.waitForTimeout(1000);
+  check(await page.evaluate(() => window.retoucheOffice.shapeSelected) && await page.isVisible('#tools button[title="Remplissage de la forme"]') && !await page.isVisible('#tools button[title="Tableau"]'), 'forme tracée : les outils de style de forme remplacent ceux du texte');
+  await page.click('#tools button[title="Remplissage de la forme"]');
+  await page.click('#popover .colors button:nth-child(3)');
+  await page.waitForTimeout(1000);
+  await page.click('#tools button[title^="Trait"]');
+  await page.click('#popover button[title="Tirets"]');
+  await page.waitForTimeout(1000);
+  await page.screenshot({ path: path.join(out, 'dessin.png') });
+}
 [download] = await Promise.all([page.waitForEvent('download'), page.click('#btn-save')]);
 const saved = path.join(out, 'enregistre' + path.extname(docFile));
 await download.saveAs(saved);
 execFileSync('soffice', ['--headless', '--convert-to', 'pdf', '--outdir', out, saved], { stdio: 'ignore' });
 const text = execFileSync('pdftotext', [saved.replace(/\.\w+$/, '.pdf'), '-']).toString();
+if (styled) check(/draw:stroke="dash"[^>]*draw:fill-color="#c9211e"/.test(execFileSync('unzip', ['-p', saved, 'content.xml']).toString()), 'fichier enregistré : losange rouge au contour en tirets');
 if (styled) {
   const xml = execFileSync('unzip', ['-p', saved, 'content.xml']).toString();
   const autos = [...xml.matchAll(/<style:style [^>]*>.*?<\/style:style>/gs)].map((m) => m[0]);
