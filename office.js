@@ -151,7 +151,8 @@ function onThreadMessage(e, onReady) {
       // Tracé à la suite : le même outil est repris aussitôt (sauf la zone de texte, où l'on tape).
       const done = () => { settling = false; lastDrawn = Date.now(); };
       if (repeatTool && lastTool && lastTool !== 'DrawText') dashed.then(() => call('armTool', { command: lastTool, props: {} })).catch(fail).finally(done);   // le style de l'outil est déjà réglé
-      else { armDrawing(false); dashed.catch(fail).finally(done); }
+      // Tracé unique : la forme reste sélectionnée, mais on revient en écriture.
+      else { armDrawing(false); dashed.then(() => call('mode', { select: false })).catch(fail).finally(done); }
     }
     updateState();
   }
@@ -572,6 +573,7 @@ document.addEventListener('keydown', (ev) => {
 document.addEventListener('keyup', (ev) => {
   if (ev.key !== 'Escape' || !helper) return;
   armDrawing(false);
+  if (!drawing) setTimeout(() => setSelect(false), 250);   // Échap ramène toujours à l'écriture
   setTimeout(() => call('refull').then(refit).catch(() => {}), 150);
 }, true);
 
@@ -617,6 +619,7 @@ const TOOL_GROUPS = [
     { command: 'InsertPagebreak', icon: 'pagebreak', title: 'Saut de page' },
   ] },
   { writer: true, tools: [
+    { toggle: 'select', icon: 'pointer', title: 'Sélectionner des formes : cliquer dessus ou les encadrer (Échap pour revenir à l\'écriture)' },
     { group: 'shapes', icon: 'shapes', title: 'Dessin', tiles: true, tools: [
       { command: 'Line', icon: 'line', title: 'Ligne' },
       { command: 'LineArrowEnd', icon: 'arrowLine', title: 'Flèche' },
@@ -771,6 +774,12 @@ async function buildTools() {
         button.addEventListener('click', () => run(tool.command));
         toolButtons.set(tool.command, button);
         commands.push(tool.command);
+      } else if (tool.toggle === 'select') {
+        selectButton = button;
+        button.classList.toggle('on', selectMode);
+        button.setAttribute('aria-pressed', String(selectMode));
+        button.addEventListener('click', () => { setSelect(!selectMode); $('qtcanvas').focus(); });
+        commands.push('SelectObject');   // suivi pour connaître l'état réel côté LibreOffice
       } else if (tool.toggle) {
         button.classList.toggle('on', repeatTool);
         button.setAttribute('aria-pressed', String(repeatTool));
@@ -843,7 +852,25 @@ let lastDrawn = 0;      // moment où la dernière forme a été tracée
 let settling = false;   // la forme tracée est en cours de finition (tirets, reprise de l'outil)
 let repeatTool = localStorage.getItem('repeatTool') === '1';   // « tracer à la suite »
 
+let selectMode = false;   // mode sélection : les clics choisissent des formes, pas le texte
+let selectButton = null;
+
+/** Passe en mode sélection (flèche) ou revient au mode écriture. */
+function setSelect(on) {
+  selectMode = on;
+  selectButton?.classList.toggle('on', on);
+  selectButton?.setAttribute('aria-pressed', String(on));
+  document.body.classList.toggle('selecting', on);
+  if (on) armDrawing(false);
+  return call('mode', { select: on }).catch(fail);
+}
+
 function armDrawing(on, command = lastTool) {
+  if (on && selectMode) {   // choisir une forme à tracer fait quitter le mode sélection
+    selectMode = false;
+    selectButton?.classList.remove('on');
+    document.body.classList.remove('selecting');
+  }
   arming = on;
   if (on) lastTool = command;
   // Curseur en croix pour tracer, curseur de texte pour la zone de texte.

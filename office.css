@@ -177,3 +177,4 @@ body.drawing #btn-fullscreen { display: none; }
 body.arming #qtcanvas { cursor: crosshair !important; }
 #draw-tools button.icon { border-color: var(--border); }
 body.arming-text #qtcanvas { cursor: text !important; }
+body.selecting #qtcanvas { cursor: default !important; }

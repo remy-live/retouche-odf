@@ -40,6 +40,7 @@ function kind() {
 const FILTERS = { odt: 'writer8', ott: 'writer8_template', odg: 'draw8', otg: 'draw8_template', odp: 'impress8', otp: 'impress8_template', ods: 'calc8' };
 
 const watchers = [];     // écouteurs d'état, gardés en vie
+const latest = {};       // dernier état connu de chaque commande suivie (active ?)
 let drawModel = null;    // document Draw temporaire, pendant l'édition d'un dessin
 let edit = null;         // dessin d'origine et son placement dans le document
 
@@ -117,6 +118,28 @@ function closeDraw() {
   try { drawModel.setModified(false); drawModel.close(true); } catch (e) { console.warn(e); }
   drawModel = null;
   edit = null;
+}
+
+/** État actuel d'une commande à bascule, demandé à LibreOffice à l'instant (true, false, ou null si inconnu). */
+function isActive(controller, command) {
+  const url = zHT.transformUrl(command);
+  const dispatcher = zHT.queryDispatch(controller, url);
+  if (!dispatcher) return null;
+  let on = null;
+  const listener = zetajs.unoObject([css.frame.XStatusListener], {
+    disposing() {},
+    statusChanged(state) { on = zetajs.fromAny(state.State) === true; },
+  });
+  dispatcher.addStatusListener(listener, url);   // LibreOffice répond aussitôt avec l'état courant
+  try { dispatcher.removeStatusListener(listener, url); } catch (e) { console.warn(e); }
+  return on;
+}
+
+/** « SelectObject » est une bascule : on ne l'envoie que si l'état voulu n'est pas déjà là. */
+function setSelectMode(controller, on) {
+  const now = isActive(controller, 'SelectObject');
+  if (now === on) return false;
+  return run(controller, 'SelectObject');
 }
 
 /** Style de forme par les commandes de LibreOffice (elles entrent dans son historique d'annulation).
@@ -336,6 +359,12 @@ const handlers = {
   /** Nombre de formes de la page de dessin (pour les tests). */
   /** Formes de la page et historique d'annulation (pour les tests). */
   shapeCount() { let titles = []; try { titles = Array.from(xModel.getUndoManager().getAllUndoActionTitles()); } catch (e) { titles = [String(e)]; } return { n: xModel.getDrawPage().getCount(), titles }; },
+  /** Mode sélection (on : les clics choisissent des formes) ou mode écriture (off). */
+  mode({ select }) {
+    const controller = (drawModel || xModel).getCurrentController();
+    const changed = setSelectMode(controller, select);
+    return { changed, select: isActive(controller, 'SelectObject') };
+  },
   /** Choisit un outil de tracé et lui donne le style courant, pour que l'aperçu pendant le tracé
    *  ait déjà les bonnes couleurs. Une forme encore sélectionnée est d'abord désélectionnée :
    *  sinon c'est elle qui recevrait ce style. */
@@ -345,8 +374,8 @@ const handlers = {
     if (selectedShapes(model) && !drawModel) {
       try { controller.select(controller.getViewCursor()); } catch (e) { console.warn(e); }
     }
-    // Retour au mode sélection d'abord : choisir un outil déjà actif le désactiverait.
-    const reset = run(controller, 'SelectObject');
+    // Mode sélection d'abord : choisir un outil déjà actif le désactiverait.
+    const reset = setSelectMode(controller, true);
     const done = { reset, tool: run(controller, command), deselected: !selectedShapes(model) };
     if (done.deselected) Object.assign(done, nativeStyle(controller, props));
     return done;
@@ -414,6 +443,7 @@ const handlers = {
         disposing() {},
         statusChanged(state) {
           const value = zetajs.fromAny(state.State);
+          latest[command] = value === true;
           // Police et taille : LibreOffice renvoie une structure (nom de la police, hauteur en points).
           const shown = value && typeof value === 'object' ? (value.Name ?? value.Height ?? null) : null;
           thrPort.postMessage({ event: 'state', command, enabled: !!state.IsEnabled, on: value === true,

@@ -186,7 +186,7 @@ if (styled) {
   check(await page.evaluate(() => getComputedStyle(document.getElementById('qtcanvas')).cursor) === 'crosshair', 'outil de tracé choisi : curseur en croix');
   await page.mouse.move(500, 520); await page.mouse.down(); await page.mouse.move(650, 610, { steps: 8 }); await page.mouse.up();
   await page.waitForTimeout(1000);
-  check(await page.evaluate(() => window.retoucheOffice.shapeSelected) && await page.isVisible('#tools button[title="Remplissage de la forme"]'), 'forme tracée : elle est sélectionnée, les outils de style sont là');
+  check(await page.evaluate(() => window.retoucheOffice.shapeSelected) && !await page.evaluate(() => window.retoucheOffice.toolState('SelectObject')?.on) && await page.isVisible('#tools button[title="Remplissage de la forme"]'), 'forme tracée : elle reste sélectionnée, et on est revenu en mode écriture');
   await page.click('#tools button[title="Remplissage de la forme"]');
   await page.click('#popover .colors button:nth-child(3)');
   await page.waitForTimeout(1000);
@@ -234,6 +234,16 @@ if (styled) {
   check(await page.evaluate(() => getComputedStyle(document.getElementById('qtcanvas')).cursor) === 'text', 'zone de texte : curseur de texte');
   await page.keyboard.press('Escape');
   await page.waitForTimeout(1000);
+  // Mode sélection : un cadre tracé autour des traits les sélectionne ; Échap revient à l'écriture.
+  await page.click('#tools button[title^="Sélectionner des formes"]');
+  await page.waitForTimeout(800);
+  check(await page.evaluate(() => getComputedStyle(document.getElementById('qtcanvas')).cursor) === 'default', 'mode sélection : curseur flèche');
+  await page.mouse.move(470, 680); await page.mouse.down(); await page.mouse.move(730, 780, { steps: 8 }); await page.mouse.up();
+  await page.waitForTimeout(1200);
+  check(await page.evaluate(() => window.retoucheOffice.shapeSelected), 'mode sélection : un cadre sélectionne les formes');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(1200);
+  check(!await page.evaluate(() => document.body.classList.contains('selecting') || document.querySelector('#tools button[title^="Sélectionner des formes"]').classList.contains('on')), 'Échap : retour au mode écriture');
   const before = await shapes();
   await page.keyboard.press('Control+z');
   await page.waitForTimeout(1200);

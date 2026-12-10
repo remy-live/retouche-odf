@@ -69,6 +69,7 @@ export const ICONS = {
   wrapThrough: stroke('<path d="M3 4h14M3 8h14M3 12h14M3 16h14"/><rect x="6.5" y="6" width="7" height="8" fill="Canvas"/>'),
   trash: stroke('<path d="M4 6h12M8 6V4h4v2M5.5 6l.8 10.5h7.4L14.5 6M8.5 9v5M11.5 9v5"/>'),
   repeat: stroke('<path d="M4 9a5 5 0 0 1 5-5h6M12.5 1.5 15 4l-2.5 2.5M16 11a5 5 0 0 1-5 5H5M7.5 18.500 5 16l2.5-2.500"/>'.replace(/500/g, '5')),
+  pointer: stroke('<path d="M5 3v12l3.2-3 2.3 5 2-.9-2.300-4.900H15z"/>'.replace('2.300-4.900', '2.3-4.9')),
   left: stroke('<path d="M3 4.5h14M3 8.2h9M3 11.9h14M3 15.6h9"/>'),
   center: stroke('<path d="M3 4.5h14M6 8.2h8M3 11.9h14M6 15.6h8"/>'),
   right: stroke('<path d="M3 4.5h14M8 8.2h9M3 11.9h14M8 15.6h9"/>'),
