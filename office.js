@@ -508,41 +508,49 @@ $('full-ui').addEventListener('change', async () => {
 
 // ---------- Barre d'outils de l'interface épurée ----------
 
-// Chaque outil envoie une commande LibreOffice (« .uno:… »).
+// Chaque outil envoie une commande LibreOffice (« .uno:… »). Les outils qui vont ensemble
+// (alignement, tableau, formes) sont regroupés sous un seul bouton qui ouvre un petit panneau.
 const TOOL_GROUPS = [
   { tools: [
     { command: 'Undo', icon: 'undo', title: 'Annuler' },
     { command: 'Redo', icon: 'redo', title: 'Rétablir' },
   ] },
   { writer: true, tools: [
+    { select: 'font', command: 'CharFontName', title: 'Police' },
+    { select: 'size', command: 'FontHeight', title: 'Taille du texte' },
+  ] },
+  { writer: true, tools: [
     { command: 'Bold', icon: 'bold', title: 'Gras' },
     { command: 'Italic', icon: 'italic', title: 'Italique' },
     { command: 'Underline', icon: 'underline', title: 'Souligné' },
-    { command: 'Grow', icon: 'grow', title: 'Agrandir le texte' },
-    { command: 'Shrink', icon: 'shrink', title: 'Réduire le texte' },
-    { popover: 'colors', icon: 'color', title: 'Couleur du texte' },
+    { colors: 'Color', icon: 'color', title: 'Couleur du texte', swatch: '--swatch' },
+    { colors: 'CharBackColor', icon: 'highlight', title: 'Surlignage', swatch: '--swatch-highlight', none: 'Aucun surlignage' },
+    { colors: 'BackgroundColor', icon: 'fill', title: 'Couleur de fond (paragraphe ou cellules)', swatch: '--swatch-fill', none: 'Aucun fond' },
   ] },
   { writer: true, tools: [
-    { command: 'LeftPara', icon: 'left', title: 'Aligner à gauche' },
-    { command: 'CenterPara', icon: 'center', title: 'Centrer' },
-    { command: 'RightPara', icon: 'right', title: 'Aligner à droite' },
-    { command: 'JustifyPara', icon: 'justify', title: 'Justifier' },
+    { group: 'align', icon: 'left', title: 'Alignement', reflect: true, tools: [
+      { command: 'LeftPara', icon: 'left', title: 'Aligner à gauche' },
+      { command: 'CenterPara', icon: 'center', title: 'Centrer' },
+      { command: 'RightPara', icon: 'right', title: 'Aligner à droite' },
+      { command: 'JustifyPara', icon: 'justify', title: 'Justifier' },
+    ] },
     { command: 'DefaultBullet', icon: 'bullets', title: 'Liste à puces' },
     { command: 'DefaultNumbering', icon: 'numbers', title: 'Liste numérotée' },
   ] },
   { writer: true, tools: [
-    { popover: 'table', icon: 'table', title: 'Insérer un tableau' },
-    { command: 'InsertRowsAfter', icon: 'rowAdd', title: 'Ajouter une ligne en dessous' },
-    { command: 'InsertColumnsAfter', icon: 'colAdd', title: 'Ajouter une colonne à droite' },
-    { command: 'DeleteRows', icon: 'rowDelete', title: 'Supprimer la ligne' },
-    { command: 'DeleteColumns', icon: 'colDelete', title: 'Supprimer la colonne' },
-    { command: 'MergeCells', icon: 'merge', title: 'Fusionner les cellules sélectionnées' },
-  ] },
-  { writer: true, tools: [
-    { command: 'Line', icon: 'line', title: 'Tracer une ligne' },
-    { command: 'Rect', icon: 'rect', title: 'Tracer un rectangle' },
-    { command: 'Ellipse', icon: 'ellipse', title: 'Tracer une ellipse' },
-    { command: 'DrawText', icon: 'textbox', title: 'Zone de texte' },
+    { group: 'table', icon: 'table', title: 'Tableau', grid: true, tools: [
+      { command: 'InsertRowsAfter', icon: 'rowAdd', title: 'Ajouter une ligne en dessous' },
+      { command: 'InsertColumnsAfter', icon: 'colAdd', title: 'Ajouter une colonne à droite' },
+      { command: 'DeleteRows', icon: 'rowDelete', title: 'Supprimer la ligne' },
+      { command: 'DeleteColumns', icon: 'colDelete', title: 'Supprimer la colonne' },
+      { command: 'MergeCells', icon: 'merge', title: 'Fusionner les cellules sélectionnées' },
+    ] },
+    { group: 'shapes', icon: 'shapes', title: 'Dessin', tools: [
+      { command: 'Line', icon: 'line', title: 'Tracer une ligne' },
+      { command: 'Rect', icon: 'rect', title: 'Tracer un rectangle' },
+      { command: 'Ellipse', icon: 'ellipse', title: 'Tracer une ellipse' },
+      { command: 'DrawText', icon: 'textbox', title: 'Zone de texte' },
+    ] },
     { command: 'InsertPagebreak', icon: 'pagebreak', title: 'Saut de page' },
   ] },
   { tools: [
@@ -553,96 +561,211 @@ const TOOL_GROUPS = [
 ];
 
 const COLORS = ['#000000', '#555555', '#c9211e', '#e8590c', '#f2a900', '#2a9d3f', '#1a6b4f', '#1c7ed6', '#2a3f9d', '#7b2d8e', '#c2255c', '#ffffff'];
-const toolButtons = new Map();
+// Pour le surlignage et le fond : des teintes claires, sur lesquelles le texte reste lisible.
+const SOFT_COLORS = ['#ffff00', '#ffe066', '#ffd8a8', '#ffc9c9', '#fcc2d7', '#eebefa', '#d0bfff', '#a5d8ff', '#99e9f2', '#b2f2bb', '#d8f5a2', '#e9ecef'];
+const SIZES = [8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 22, 24, 28, 32, 36, 48, 72];
+const BASE_FONTS = ['Liberation Sans', 'Liberation Serif', 'Liberation Mono', 'Carlito', 'Caladea', 'DejaVu Sans', 'DejaVu Serif', 'Noto Sans', 'Noto Serif'];
+
+const toolButtons = new Map();   // commande → bouton de la barre
+const toolSelects = new Map();   // commande → liste déroulante (police, taille)
+const toolStates = new Map();    // commande → dernier état reçu de LibreOffice
+const popButtons = new Map();    // commande → bouton du panneau ouvert
+const groupOf = new Map();       // commande → { tool, button } du groupe qui la contient
 
 const run = (command, args) => { call('dispatch', { command, args }).catch(fail); $('qtcanvas').focus(); };
+
+function toolButton(tool) {
+  const button = document.createElement('button');
+  button.innerHTML = ICONS[tool.icon];
+  button.title = tool.title;
+  button.setAttribute('aria-label', tool.title);
+  // pointerdown + preventDefault : le document garde le curseur et la sélection.
+  button.addEventListener('pointerdown', (ev) => ev.preventDefault());
+  return button;
+}
+
+async function fontChoices() {
+  const names = new Map();
+  const add = (n) => { if (n && !names.has(n.trim().toLowerCase())) names.set(n.trim().toLowerCase(), n.trim()); };
+  docFonts.forEach((f) => add(f.family));
+  (await fonts.listImported()).forEach((f) => add(f.family));
+  BASE_FONTS.forEach(add);
+  return [...names.values()].sort((x, y) => x.localeCompare(y, 'fr'));
+}
+
+async function buildSelect(tool) {
+  const select = document.createElement('select');
+  select.title = tool.title;
+  select.setAttribute('aria-label', tool.title);
+  select.className = tool.select;
+  const values = tool.select === 'font' ? await fontChoices() : SIZES;
+  select.replaceChildren(...values.map((v) => new Option(String(v).replace('.', ','), v)));
+  select.addEventListener('change', () => {
+    if (tool.select === 'font') run('CharFontName', { 'CharFontName.FamilyName': select.value });
+    else run('FontHeight', { 'FontHeight.Height': Number(select.value) });
+  });
+  return select;
+}
 
 async function buildTools() {
   const bar = $('tools');
   bar.replaceChildren();
-  toolButtons.clear();
+  for (const map of [toolButtons, toolSelects, toolStates, groupOf]) map.clear();
+  const commands = [];
   for (const group of TOOL_GROUPS) {
     if (group.writer && docKind !== 'writer') continue;
     if (bar.children.length) bar.append(Object.assign(document.createElement('span'), { className: 'sep' }));
     for (const tool of group.tools) {
       if (tool.writer && docKind !== 'writer') continue;
-      const button = document.createElement('button');
-      button.innerHTML = ICONS[tool.icon];
-      button.title = tool.title;
-      button.setAttribute('aria-label', tool.title);
-      // pointerdown + preventDefault : le document garde le curseur et la sélection.
-      button.addEventListener('pointerdown', (ev) => ev.preventDefault());
+      if (tool.select) {
+        const select = await buildSelect(tool);
+        toolSelects.set(tool.command, select);
+        commands.push(tool.command);
+        bar.append(select);
+        continue;
+      }
+      const button = toolButton(tool);
       if (tool.command) {
         button.addEventListener('click', () => run(tool.command));
         toolButtons.set(tool.command, button);
-      } else button.addEventListener('click', () => openPopover(tool.popover, button));
+        commands.push(tool.command);
+      } else if (tool.colors) {
+        button.addEventListener('click', () => openColors(tool, button));
+      } else {
+        button.classList.add('group');
+        button.insertAdjacentHTML('beforeend', ICONS.caret);
+        button.addEventListener('click', () => openGroup(tool, button));
+        for (const inner of tool.tools) { groupOf.set(inner.command, { tool, button }); commands.push(inner.command); }
+      }
       bar.append(button);
     }
   }
   // LibreOffice nous dira quels outils sont actifs (gras…) ou indisponibles (ligne hors tableau…).
-  const { unknown } = await call('watch', { commands: [...toolButtons.keys()] });
-  for (const command of unknown) toolButtons.get(command).hidden = true;
-}
-
-function toolState({ command, enabled, on }) {
-  const button = toolButtons.get(command);
-  if (!button) return;
-  button.disabled = !enabled;
-  button.classList.toggle('on', on);
-  button.setAttribute('aria-pressed', String(on));
-}
-
-function openPopover(kind, anchor) {
-  const pop = $('popover');
-  if (!pop.hidden && pop.dataset.kind === kind) return closePopover();
-  pop.dataset.kind = kind;
-  pop.replaceChildren();
-  const title = Object.assign(document.createElement('p'), { className: 'title' });
-  pop.append(title);
-  if (kind === 'colors') {
-    title.textContent = 'Couleur du texte';
-    const grid = Object.assign(document.createElement('div'), { className: 'colors' });
-    for (const color of COLORS) {
-      const b = document.createElement('button');
-      b.style.background = color;
-      b.title = color;
-      b.addEventListener('pointerdown', (ev) => ev.preventDefault());
-      b.addEventListener('click', () => {
-        $('tools').style.setProperty('--swatch', color);
-        run('Color', { Color: parseInt(color.slice(1), 16) });
-        closePopover();
-      });
-      grid.append(b);
-    }
-    pop.append(grid);
-  } else {
-    const SIZE = 8;
-    title.textContent = 'Tableau';
-    const grid = Object.assign(document.createElement('div'), { className: 'grid' });
-    const cells = [];
-    const show = (rows, cols) => {
-      title.textContent = rows ? `Tableau ${cols} × ${rows}` : 'Tableau';
-      cells.forEach((cell, k) => cell.classList.toggle('in', Math.floor(k / SIZE) < rows && k % SIZE < cols));
-    };
-    for (let k = 0; k < SIZE * SIZE; k++) {
-      const cell = document.createElement('i');
-      const rows = Math.floor(k / SIZE) + 1, cols = (k % SIZE) + 1;
-      cell.addEventListener('pointerenter', () => show(rows, cols));
-      cell.addEventListener('pointerdown', (ev) => ev.preventDefault());
-      cell.addEventListener('click', () => { run('InsertTable', { Columns: cols, Rows: rows }); closePopover(); });
-      cells.push(cell);
-      grid.append(cell);
-    }
-    grid.addEventListener('pointerleave', () => show(0, 0));
-    pop.append(grid);
+  const { unknown } = await call('watch', { commands });
+  for (const command of unknown) {
+    toolStates.set(command, { unknown: true });
+    const el = toolButtons.get(command) || toolSelects.get(command);
+    if (el) el.hidden = true;
   }
+}
+
+function applyState(button, state) {
+  if (!state) return;
+  button.hidden = !!state.unknown;
+  button.disabled = !state.enabled;
+  button.classList.toggle('on', !!state.on);
+  button.setAttribute('aria-pressed', String(!!state.on));
+}
+
+function toolState({ command, enabled, on, value }) {
+  const state = { enabled, on, value };
+  toolStates.set(command, state);
+  if (toolButtons.has(command)) applyState(toolButtons.get(command), state);
+  if (popButtons.has(command)) applyState(popButtons.get(command), state);
+  const select = toolSelects.get(command);
+  if (select) {
+    select.disabled = !enabled;
+    const text = value == null || value === '' ? '' : String(value);
+    // Valeur absente de la liste (police du document, taille inhabituelle) : on l'ajoute.
+    if (text && ![...select.options].some((o) => o.value === text)) select.add(new Option(text.replace('.', ','), text));
+    select.value = text;
+  }
+  // Le bouton d'un groupe montre l'outil actif (alignement en cours).
+  const group = groupOf.get(command);
+  if (group?.tool.reflect && on) {
+    const inner = group.tool.tools.find((t) => t.command === command);
+    group.button.innerHTML = ICONS[inner.icon] + ICONS.caret;
+  }
+}
+
+function showPopover(kind, anchor, ...content) {
+  const pop = $('popover');
+  popButtons.clear();
+  pop.dataset.kind = kind;
+  pop.replaceChildren(...content);
   pop.hidden = false;
   const box = anchor.getBoundingClientRect();
   pop.style.top = box.bottom + 6 + 'px';
   pop.style.left = Math.max(8, Math.min(box.left, window.innerWidth - pop.offsetWidth - 8)) + 'px';
 }
+const popoverOpen = (kind) => !$('popover').hidden && $('popover').dataset.kind === kind;
+const popTitle = (text) => Object.assign(document.createElement('p'), { className: 'title', textContent: text });
 
-function closePopover() { $('popover').hidden = true; }
+function openColors(tool, anchor) {
+  if (popoverOpen(tool.colors)) return closePopover();
+  const grid = Object.assign(document.createElement('div'), { className: 'colors' });
+  const pick = (color) => {
+    $('tools').style.setProperty(tool.swatch, color || 'transparent');
+    // -1 : « automatique / aucun » pour LibreOffice.
+    const value = color ? parseInt(color.slice(1), 16) : -1;
+    if (tool.colors === 'CharBackColor') {
+      call('highlight', { color: value }).then(({ done }) => { if (!done) toast('Sélectionnez d’abord le texte à surligner.'); }).catch(fail);
+      $('qtcanvas').focus();
+    } else run(tool.colors, { [tool.colors]: value });
+    closePopover();
+  };
+  for (const color of tool.none ? SOFT_COLORS : COLORS) {
+    const b = document.createElement('button');
+    b.style.background = color;
+    b.title = color;
+    b.addEventListener('pointerdown', (ev) => ev.preventDefault());
+    b.addEventListener('click', () => pick(color));
+    grid.append(b);
+  }
+  const content = [popTitle(tool.title), grid];
+  if (tool.none) {
+    const none = Object.assign(document.createElement('button'), { className: 'none', textContent: tool.none });
+    none.addEventListener('pointerdown', (ev) => ev.preventDefault());
+    none.addEventListener('click', () => pick(null));
+    content.push(none);
+  }
+  showPopover(tool.colors, anchor, ...content);
+}
+
+function tableGrid(title) {
+  const SIZE = 8;
+  const grid = Object.assign(document.createElement('div'), { className: 'grid' });
+  const cells = [];
+  const show = (rows, cols) => {
+    title.textContent = rows ? `Insérer un tableau ${cols} × ${rows}` : 'Insérer un tableau';
+    cells.forEach((cell, k) => cell.classList.toggle('in', Math.floor(k / SIZE) < rows && k % SIZE < cols));
+  };
+  for (let k = 0; k < SIZE * SIZE; k++) {
+    const cell = document.createElement('i');
+    const rows = Math.floor(k / SIZE) + 1, cols = (k % SIZE) + 1;
+    cell.addEventListener('pointerenter', () => show(rows, cols));
+    cell.addEventListener('pointerdown', (ev) => ev.preventDefault());
+    cell.addEventListener('click', () => { run('InsertTable', { Columns: cols, Rows: rows }); closePopover(); });
+    cells.push(cell);
+    grid.append(cell);
+  }
+  grid.addEventListener('pointerleave', () => show(0, 0));
+  return grid;
+}
+
+function openGroup(tool, anchor) {
+  if (popoverOpen(tool.group)) return closePopover();
+  const content = [];
+  if (tool.grid) {
+    const title = popTitle('Insérer un tableau');
+    content.push(title, tableGrid(title));
+  }
+  const list = Object.assign(document.createElement('div'), { className: 'menu' });
+  const buttons = [];
+  for (const inner of tool.tools) {
+    const b = toolButton(inner);
+    b.insertAdjacentHTML('beforeend', '<span></span>');
+    b.querySelector('span').textContent = inner.title;
+    b.addEventListener('click', () => { run(inner.command); closePopover(); });
+    list.append(b);
+    buttons.push([inner.command, b]);
+  }
+  content.push(list);
+  showPopover(tool.group, anchor, ...content);
+  for (const [command, b] of buttons) { popButtons.set(command, b); applyState(b, toolStates.get(command)); }
+}
+
+function closePopover() { $('popover').hidden = true; popButtons.clear(); }
 
 /** Petit menu déroulant sous un bouton : [{ icon, label, action }]. */
 function openMenu(anchor, items) {

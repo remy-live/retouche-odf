@@ -281,9 +281,25 @@ const handlers = {
   /** Exécute une commande LibreOffice (« Undo », « ZoomPlus »…). */
   dispatch({ command, args }) {
     const params = Object.entries(args || {}).map(([Name, value]) => new css.beans.PropertyValue({
-      Name, Value: Number.isInteger(value) ? new zetajs.Any(zetajs.type.long, value) : value,
+      Name, Value: Name === 'FontHeight.Height' ? new zetajs.Any(zetajs.type.float, value)
+        : Number.isInteger(value) ? new zetajs.Any(zetajs.type.long, value) : value,
     }));
     return { done: run((drawModel || xModel).getCurrentController(), command, params) };
+  },
+  /** Surligne le texte sélectionné (color < 0 : retire le surlignage). La commande « .uno: » équivalente
+   *  n'agit qu'une fois sur deux ; on écrit donc directement la propriété du texte. */
+  highlight({ color }) {
+    const selection = (drawModel || xModel).getCurrentController().getSelection();
+    let done = 0;
+    try {
+      const ranges = zetajs.fromAny(selection.queryInterface(zetajs.type.interface(css.container.XIndexAccess)));
+      for (let i = 0; i < ranges.getCount(); i++) {
+        const range = zetajs.fromAny(ranges.getByIndex(i));
+        range.setPropertyValue('CharBackColor', new zetajs.Any(zetajs.type.long, color));
+        done++;
+      }
+    } catch (e) { console.warn('Surlignage impossible :', e); }
+    return { done };
   },
   /** Suit l'état de commandes (active ? disponible ?) pour refléter la mise en forme du texte. */
   watch({ commands }) {
@@ -297,7 +313,10 @@ const handlers = {
         disposing() {},
         statusChanged(state) {
           const value = zetajs.fromAny(state.State);
-          thrPort.postMessage({ event: 'state', command, enabled: !!state.IsEnabled, on: value === true });
+          // Police et taille : LibreOffice renvoie une structure (nom de la police, hauteur en points).
+          const shown = value && typeof value === 'object' ? (value.Name ?? value.Height ?? null) : null;
+          thrPort.postMessage({ event: 'state', command, enabled: !!state.IsEnabled, on: value === true,
+            value: typeof shown === 'number' ? Math.round(shown * 10) / 10 : shown });
         },
       });
       watchers.push(listener);

@@ -16,6 +16,9 @@ export const ICONS = {
   shrink: stroke('<path d="M2.5 16 7 5l4.5 11M4.2 12h5.6M13 8.5h5"/>'),
   color: stroke('<path d="M5.5 12 10 2.5 14.5 12M7.3 8.5h5.4"/><rect class="swatch" x="3" y="14.5" width="14" height="3.5" rx="1" stroke="none"/>'),
 
+  highlight: stroke('<path d="m6 11 6.5-7.5 3 2.6L9 13.6z"/><path d="m6 11-1.2 3.4L9 13.6"/><rect class="swatch-highlight" x="3" y="15.5" width="14" height="3" rx="1" stroke="none"/>'),
+  fill: stroke('<path d="M9.5 3 4 8.5a1.4 1.4 0 0 0 0 2l3.5 3.5a1.4 1.4 0 0 0 2 0L15 8.5z"/><path d="M16.2 11.5s1.3 1.6 1.3 2.5a1.3 1.3 0 0 1-2.6 0c0-.9 1.3-2.5 1.3-2.5z" fill="currentColor" stroke="none"/><rect class="swatch-fill" x="3" y="15.8" width="14" height="2.7" rx="1" stroke="none"/>'),
+  shapes: stroke('<rect x="2.5" y="8.5" width="9" height="9" rx="1"/><circle cx="13" cy="7" r="4.5"/>'),
   left: stroke('<path d="M3 4.5h14M3 8.2h9M3 11.9h14M3 15.6h9"/>'),
   center: stroke('<path d="M3 4.5h14M6 8.2h8M3 11.9h14M6 15.6h8"/>'),
   right: stroke('<path d="M3 4.5h14M8 8.2h9M3 11.9h14M8 15.6h9"/>'),

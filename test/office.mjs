@@ -126,10 +126,14 @@ if (await page.evaluate(() => document.querySelector('#tools button[title="Gras"
   // Annule le gras, puis le mot tapé.
   for (let i = 0; i < 2; i++) { if (await tool('Annuler').isEnabled()) await tool('Annuler').click(); await page.waitForTimeout(300); }
   await page.keyboard.press('Control+End');
-  await tool('Insérer un tableau').click();
+  await tool('Tableau').click();
+  check(await page.locator('#popover button[title="Ajouter une ligne en dessous"]').isDisabled(), 'hors tableau, les outils de ligne sont grisés');
   await page.click('#popover .grid i:nth-child(11)');   // 3 colonnes × 2 lignes
-  await page.waitForFunction(() => !document.querySelector('#tools button[title="Ajouter une ligne en dessous"]').disabled, null, { timeout: 5000 }).catch(() => {});
-  check(await tool('Ajouter une ligne en dessous').isEnabled(), "après insertion d'un tableau, les outils de tableau sont actifs");
+  await page.waitForTimeout(800);
+  await tool('Tableau').click();
+  await page.waitForFunction(() => !document.querySelector('#popover button[title="Ajouter une ligne en dessous"]').disabled, null, { timeout: 5000 }).catch(() => {});
+  check(await page.locator('#popover button[title="Ajouter une ligne en dessous"]').isEnabled(), "après insertion d'un tableau, les outils de tableau sont actifs");
+  await tool('Tableau').click();
   await tool('Annuler').click();
   await page.waitForTimeout(800);
 }
@@ -141,11 +145,38 @@ await page.keyboard.press('Control+Home');
 await page.keyboard.type(marker, { delay: 30 });
 await page.waitForFunction(() => window.retoucheOffice.modified, null, { timeout: 15000 }).catch(() => {});
 check(await page.evaluate(() => window.retoucheOffice.modified), 'la saisie au clavier marque le document comme modifié');
+// Police, taille, surlignage et fond depuis la barre épurée.
+const styled = await page.evaluate(() => document.querySelector('#tools select.font') !== null);
+if (styled) {
+  await page.keyboard.press('Shift+Home');
+  await page.waitForTimeout(400);
+  await page.selectOption('#tools select.font', 'Liberation Serif');
+  await page.waitForTimeout(400);
+  await page.selectOption('#tools select.size', '20');
+  await page.waitForTimeout(400);
+  await page.click('#tools button[title="Surlignage"]');
+  await page.click('#popover .colors button:nth-child(1)');
+  await page.waitForTimeout(400);
+  await page.click('#tools button[title^="Couleur de fond"]');
+  await page.click('#popover .colors button:nth-child(8)');
+  await page.waitForTimeout(400);
+  await page.click('#tools button[title="Alignement"]');
+  await page.click('#popover button[title="Centrer"]');
+  await page.waitForTimeout(800);
+  check(await page.inputValue('#tools select.font') === 'Liberation Serif' && await page.inputValue('#tools select.size') === '20', 'les listes Police et Taille reflètent le texte sélectionné (' + await page.inputValue('#tools select.font') + ', ' + await page.inputValue('#tools select.size') + ')');
+  await page.screenshot({ path: path.join(out, 'barre.png') });
+}
 [download] = await Promise.all([page.waitForEvent('download'), page.click('#btn-save')]);
 const saved = path.join(out, 'enregistre' + path.extname(docFile));
 await download.saveAs(saved);
 execFileSync('soffice', ['--headless', '--convert-to', 'pdf', '--outdir', out, saved], { stdio: 'ignore' });
 const text = execFileSync('pdftotext', [saved.replace(/\.\w+$/, '.pdf'), '-']).toString();
+if (styled) {
+  const xml = execFileSync('unzip', ['-p', saved, 'content.xml']).toString();
+  const autos = [...xml.matchAll(/<style:style [^>]*>.*?<\/style:style>/gs)].map((m) => m[0]);
+  check(autos.some((a) => /font-name="Liberation Serif/.test(a) && /fo:font-size="20pt"/.test(a) && /fo:background-color="#ffff00"/.test(a)), 'fichier enregistré : police, taille et surlignage appliqués');
+  check(autos.some((a) => /style:family="paragraph"/.test(a) && /fo:background-color="#a5d8ff"/.test(a) && /fo:text-align="center"/.test(a)), 'fichier enregistré : fond du paragraphe et centrage appliqués');
+}
 check(text.includes(marker), 'LibreOffice de bureau relit le fichier enregistré avec le texte saisi');
 check(!text.includes('ZZZ'), 'le bouton Annuler a bien retiré la saisie précédente');
 check(!await page.evaluate(() => window.retoucheOffice.modified), "après enregistrement, plus de modification en attente");

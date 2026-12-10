@@ -111,6 +111,22 @@ body.tools-on #tools { display: flex; }
 #tools button.on { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
 #tools button:disabled { opacity: .32; }
 #tools .swatch { fill: var(--swatch, #c9211e); }
+#tools .swatch-highlight { fill: var(--swatch-highlight, #ffff00); }
+#tools .swatch-fill { fill: var(--swatch-fill, #a5d8ff); }
+#tools button.group { width: auto; grid-auto-flow: column; gap: 1px; padding: 0 3px 0 7px; }
+#tools button.group svg:last-child { width: 14px; height: 14px; color: var(--muted); }
+#tools select {
+  flex: none; height: 32px; padding: 0 .35rem; margin-right: 4px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: .88rem;
+}
+#tools select.font { width: 10.5rem; }
+#tools select.size { width: 4.2rem; }
+#tools select:disabled { opacity: .4; }
+#popover .menu button:disabled { opacity: .35; }
+#popover .menu button.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+#popover .menu button.on svg { color: var(--accent); }
+#popover .grid + .menu { margin-top: .6rem; padding-top: .5rem; border-top: 1px solid var(--border); }
+#popover button.none { display: block; width: 100%; margin-top: .55rem; padding: .35rem; border: 1px solid var(--border); border-radius: 8px; background: transparent; font-size: .85rem; }
 
 /* Petits panneaux déroulants (couleurs, taille du tableau) */
 #popover {
