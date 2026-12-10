@@ -15,8 +15,8 @@ if (window.crossOriginIsolated === false && navigator.serviceWorker && navigator
   location.reload();
 }
 </script>
-<link rel="stylesheet" href="style.css?v=1796727813">
-<link rel="stylesheet" href="office.css?v=1796727813">
+<link rel="stylesheet" href="style.css?v=1796885183">
+<link rel="stylesheet" href="office.css?v=1796885183">
 </head>
 <body class="office">
 
@@ -49,6 +49,7 @@ if (window.crossOriginIsolated === false && navigator.serviceWorker && navigator
     <p id="splash-text" class="muted"></p>
     <p id="splash-detail" class="muted"></p>
     <div id="splash-actions" hidden>
+      <button id="btn-local-fonts" class="primary" hidden>Chercher sur cet ordinateur</button>
       <button id="btn-continue" class="primary">Ouvrir quand même</button>
       <button id="btn-connect" class="primary" hidden>Se connecter à Google</button>
       <button id="btn-home" hidden>Revenir à l'accueil</button>
@@ -93,6 +94,6 @@ if (window.crossOriginIsolated === false && navigator.serviceWorker && navigator
 <div id="toast" role="status" hidden></div>
 
 <script src="vendor/jszip.min.js"></script>
-<script type="module" src="office.js?v=1796727813"></script>
+<script type="module" src="office.js?v=1796885183"></script>
 </body>
 </html>

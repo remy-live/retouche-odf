@@ -59,7 +59,7 @@ function splash(title, text = '', action = '') {
   $('btn-continue').hidden = action !== 'continue';
   $('btn-connect').hidden = action !== 'connect';
   $('btn-home').hidden = action !== 'connect' && action !== 'home';
-  $('btn-retry').hidden = $('btn-peek').hidden = $('btn-quick').hidden = true;
+  $('btn-retry').hidden = $('btn-peek').hidden = $('btn-quick').hidden = $('btn-local-fonts').hidden = true;
   $('splash-detail').textContent = '';
 }
 
@@ -242,17 +242,48 @@ $('btn-reload').addEventListener('click', async () => {
 function describeMissing(rows) {
   const missing = rows.filter((f) => f.state === 'missing').map((f) => f.family);
   if (!missing.length) return start();
+  const many = missing.length > 1;
+  const local = fonts.canReadComputerFonts();
   splash(
-    missing.length > 1 ? 'Polices manquantes' : 'Police manquante',
-    missing.join(', ') + (missing.length > 1
-      ? " ne sont pas disponibles : ce ne sont pas des polices libres, elles n'ont pas pu être téléchargées"
-      : " n'est pas disponible : ce n'est pas une police libre, elle n'a pas pu être téléchargée")
-      + '. Le rendu différera de celui de votre ordinateur. Importez-' + (missing.length > 1 ? 'les' : 'la')
-      + ' une fois avec le bouton « Polices »' + (drive.isConnected() ? ' (elle sera rangée dans votre Drive pour tous vos appareils)' : '')
+    many ? 'Polices manquantes' : 'Police manquante',
+    missing.join(', ') + (many
+      ? " n'ont été trouvées ni dans votre Drive ni parmi les polices libres"
+      : " n'a été trouvée ni dans votre Drive ni parmi les polices libres")
+      + '. Le rendu différera de celui de votre ordinateur. '
+      + (local
+        ? (many ? 'Si elles sont installées' : 'Si elle est installée') + ' sur cet ordinateur, « Chercher sur cet ordinateur » ' + (many ? 'les' : 'la') + ' récupère (le navigateur demande une autorisation, une seule fois). Sinon, importez-' + (many ? 'les' : 'la')
+        : 'Importez-' + (many ? 'les' : 'la'))
+      + ' avec le bouton « Polices »' + (drive.isConnected() ? ' (rangement dans votre Drive pour tous vos appareils)' : '')
       + ', ou ouvrez le document tel quel.',
     'continue',
   );
+  $('btn-local-fonts').hidden = !local;
 }
+
+/** Récupère sur l'ordinateur les polices manquantes, et les range dans Drive. Renvoie les familles trouvées. */
+async function takeComputerFonts(families) {
+  const added = await fonts.fetchFromComputer(families);
+  if (added.length && drive.isConnected()) {
+    try { await fonts.sendToDrive(drive, added); } catch (e) { console.warn('Dépôt des polices dans Drive impossible :', e); }
+  }
+  return [...new Set(added.map((f) => f.families.find((n) => families.some((w) => w.trim().toLowerCase() === n.trim().toLowerCase())) || f.family))];
+}
+
+$('btn-local-fonts').addEventListener('click', async () => {
+  const missing = fonts.status(docFonts, await fonts.listImported()).filter((f) => f.state === 'missing').map((f) => f.family);
+  try {
+    const found = await takeComputerFonts(missing);
+    const rows = fonts.status(docFonts, await fonts.listImported());
+    if (found.length) {
+      startNote = [startNote, (found.length > 1 ? 'polices récupérées' : 'police récupérée') + ' sur cet ordinateur : ' + found.join(', ')].filter(Boolean).join(' · ');
+      return describeMissing(rows);
+    }
+    describeMissing(rows);
+    $('splash-detail').textContent = "Rien trouvé : ces polices ne sont pas installées sur cet ordinateur (ou l'autorisation a été refusée).";
+  } catch (e) {
+    $('splash-detail').textContent = "Lecture des polices de l'ordinateur impossible : " + (e.message || e.name);
+  }
+});
 $('btn-continue').addEventListener('click', () => start());
 
 // ---------- Démarrage ----------
@@ -341,6 +372,15 @@ async function prepare() {
   splash('Analyse des polices…');
   try { docFonts = pending.data ? await fonts.documentFonts(pending.data) : []; } catch { docFonts = []; }
   let rows = fonts.status(docFonts, await fonts.listImported());
+  // Autorisation déjà donnée : les polices de l'ordinateur sont prises sans rien demander.
+  if (rows.some((r) => r.state === 'missing') && await fonts.computerFontsAllowed()) {
+    splash('Recherche des polices sur cet ordinateur…');
+    try {
+      const found = await takeComputerFonts(rows.filter((r) => r.state === 'missing').map((r) => r.family));
+      if (found.length) notes.push((found.length > 1 ? 'polices récupérées' : 'police récupérée') + ' sur cet ordinateur : ' + found.join(', '));
+    } catch (e) { console.warn("Polices de l'ordinateur indisponibles :", e); }
+    rows = fonts.status(docFonts, await fonts.listImported());
+  }
   const fetched = [];
   for (const f of rows.filter((r) => r.state === 'missing')) {
     splash('Téléchargement de la police « ' + f.family + ' »…', 'Les polices libres sont téléchargées automatiquement.');

@@ -191,6 +191,40 @@ export async function importFiles(files) {
   return added;
 }
 
+// ---------- Polices installées sur l'ordinateur (Chrome et Edge) ----------
+
+export const canReadComputerFonts = () => 'queryLocalFonts' in window;
+
+/** L'autorisation de lire les polices de l'ordinateur a-t-elle déjà été donnée ? */
+export async function computerFontsAllowed() {
+  if (!canReadComputerFonts()) return false;
+  try { return (await navigator.permissions.query({ name: 'local-fonts' })).state === 'granted'; } catch { return false; }
+}
+
+/** Copie dans ce navigateur les polices demandées qui sont installées sur l'ordinateur
+ *  (toutes leurs variantes : gras, italique…). La première fois, le navigateur demande l'autorisation :
+ *  à appeler depuis un clic. Renvoie les polices ajoutées. */
+export async function fetchFromComputer(families) {
+  const wanted = new Map(families.map((f) => [key(f), f]));
+  const added = [], seen = new Set();
+  for (const local of await window.queryLocalFonts()) {
+    const asked = wanted.get(key(local.family));
+    if (!asked) continue;
+    try {
+      const data = await (await local.blob()).arrayBuffer();
+      const magic = new TextDecoder('latin1').decode(new Uint8Array(data, 0, 4));
+      const file = local.postscriptName.replace(/[^\w.-]/g, '_') + (magic === 'ttcf' ? '.ttc' : magic === 'OTTO' ? '.otf' : '.ttf');
+      if (seen.has(file)) continue;
+      seen.add(file);
+      const names = parseFontNames(data);
+      const font = { id: 'import-' + file, file, source: 'import', ...names, families: [...new Set([...names.families, asked])], data };
+      await store.putFont(font);
+      added.push(font);
+    } catch (e) { console.warn('Police « ' + local.fullName + ' » illisible :', e); }
+  }
+  return added;
+}
+
 export const removeFont = (id) => store.deleteFont(id);
 
 // ---------- Dossier de polices dans Google Drive ----------
