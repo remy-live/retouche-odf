@@ -178,3 +178,7 @@ body.arming #qtcanvas { cursor: crosshair !important; }
 #draw-tools button.icon { border-color: var(--border); }
 body.arming-text #qtcanvas { cursor: text !important; }
 body.selecting #qtcanvas { cursor: default !important; }
+
+/* Mode écriture de l'interface épurée : pointeur de texte sur le document (flèche sur une forme
+   sélectionnée et sur la barre de défilement). Les modes sélection et tracé ont leur propre pointeur. */
+body.tools-on:not(.selecting):not(.arming):not(.arming-text):not(.shape-on):not(.on-edge) #qtcanvas { cursor: text !important; }

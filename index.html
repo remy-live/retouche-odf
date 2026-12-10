@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Retouche ODF</title>
-<link rel="stylesheet" href="style.css?v=1796901490">
+<link rel="stylesheet" href="style.css?v=1796904060">
 </head>
 <body>
 
@@ -108,7 +108,7 @@
 <script>
 // Version du site. Le navigateur garde les pages en mémoire une dizaine de minutes : si une version
 // plus récente est en ligne, on rafraîchit les fichiers puis la page, une seule fois.
-window.RETOUCHE_VERSION = '1796901490';
+window.RETOUCHE_VERSION = '1796904060';
 fetch('version.txt', { cache: 'no-store' }).then((r) => (r.ok ? r.text() : '')).then((text) => {
   const latest = text.trim();
   if (!/^\d+$/.test(latest) || latest === window.RETOUCHE_VERSION || sessionStorage.getItem('fresh') === latest) return;
@@ -127,6 +127,6 @@ if (window.crossOriginIsolated === false && navigator.serviceWorker && navigator
 }
 </script>
 <script src="vendor/jszip.min.js"></script>
-<script type="module" src="app.js?v=1796901490"></script>
+<script type="module" src="app.js?v=1796904060"></script>
 </body>
 </html>

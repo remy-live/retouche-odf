@@ -140,6 +140,7 @@ function onThreadMessage(e, onReady) {
   else if (d.event === 'selection') {
     shapeSelected = d.shape;
     $('tools').classList.toggle('shape', shapeSelected);
+    document.body.classList.toggle('shape-on', shapeSelected);   // pointeur flèche tant qu'une forme est sélectionnée
     // La forme vient d'être tracée : elle reçoit le style courant.
     // LibreOffice signale plusieurs fois la même forme : on ne la traite qu'une fois.
     if (arming && shapeSelected && !settling) {
@@ -536,6 +537,13 @@ $('full-ui').addEventListener('change', async () => {
   try { await call('ui', { full: $('full-ui').checked }); } catch (e) { fail(e); }
   updateState();
   refit();
+});
+
+// LibreOffice ne change pas la forme du pointeur dans le navigateur : la page s'en charge (voir office.css).
+// Sur la barre de défilement, à droite, on garde la flèche.
+$('qtcanvas').addEventListener('pointermove', (ev) => {
+  const box = ev.currentTarget.getBoundingClientRect();
+  document.body.classList.toggle('on-edge', ev.clientX > box.right - 18);
 });
 
 // Tracé abandonné (simple clic sans glisser) : le curseur en croix ne doit pas rester.

@@ -166,6 +166,11 @@ if (styled) {
   check(await page.inputValue('#tools select.font') === 'Liberation Serif' && await page.inputValue('#tools select.size') === '20', 'les listes Police et Taille reflètent le texte sélectionné (' + await page.inputValue('#tools select.font') + ', ' + await page.inputValue('#tools select.size') + ')');
   await page.screenshot({ path: path.join(out, 'barre.png') });
 }
+// Pointeur : trait vertical sur le texte, flèche sur la barre de défilement.
+if (styled) {
+  const pointer = async (x, y) => { await page.mouse.move(x, y); await page.waitForTimeout(200); return page.evaluate(() => getComputedStyle(document.getElementById('qtcanvas')).cursor); };
+  check(await pointer(400, 345) === 'text' && await pointer(1392, 400) === 'default', 'pointeur de texte sur le document, flèche sur la barre de défilement');
+}
 // Raccourcis clavier quand le focus est resté sur la barre du haut (hors du document).
 if (styled) {
   await page.keyboard.press('End');   // quitte la sélection : la frappe ne doit pas la remplacer
@@ -187,6 +192,7 @@ if (styled) {
   await page.mouse.move(500, 520); await page.mouse.down(); await page.mouse.move(650, 610, { steps: 8 }); await page.mouse.up();
   await page.waitForTimeout(1000);
   check(await page.evaluate(() => window.retoucheOffice.shapeSelected) && !await page.evaluate(() => window.retoucheOffice.toolState('SelectObject')?.on) && await page.isVisible('#tools button[title="Remplissage de la forme"]'), 'forme tracée : elle reste sélectionnée, et on est revenu en mode écriture');
+  check(await page.evaluate(() => getComputedStyle(document.getElementById('qtcanvas')).cursor) === 'default', 'forme sélectionnée : pointeur flèche');
   await page.click('#tools button[title="Remplissage de la forme"]');
   await page.click('#popover .colors button:nth-child(3)');
   await page.waitForTimeout(1000);
