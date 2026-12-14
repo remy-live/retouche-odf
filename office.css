@@ -90,15 +90,13 @@ body.drawing #bar .switch, body.drawing #btn-fonts, body.drawing #btn-pdf, body.
 
 /* Barre d'outils de l'interface épurée */
 #tools {
-  position: fixed; inset: var(--bar) 0 auto 0; height: 46px; z-index: 3;
-  display: none; align-items: center; gap: 2px;
-  padding: 0 .6rem;
+  position: fixed; inset: var(--bar) 0 auto 0; min-height: 46px; z-index: 3;
+  display: none; align-items: center; flex-wrap: wrap; gap: 2px; row-gap: 4px;
+  padding: 5px .6rem;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
   box-shadow: 0 2px 6px rgba(0, 0, 0, .06);
-  overflow-x: auto; scrollbar-width: none;
 }
-#tools::-webkit-scrollbar { display: none; }
 body.tools-on #tools { display: flex; }
 #tools .sep { flex: none; width: 1px; height: 22px; margin: 0 .45rem; background: var(--border); }
 #tools button {
@@ -116,13 +114,43 @@ body.tools-on #tools { display: flex; }
 #tools button svg { display: block; }
 #tools button.group { margin: 0; font-size: inherit; text-transform: none; letter-spacing: 0; color: var(--text); width: auto; display: flex; align-items: center; justify-content: center; gap: 1px; padding: 0 3px 0 7px; }
 #tools button.group svg:last-child { width: 14px; height: 14px; color: var(--muted); }
-#tools select {
-  flex: none; height: 32px; padding: 0 .35rem; margin-right: 4px;
-  border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: .88rem;
+#tools button.pick {
+  margin: 0; width: auto; height: 30px; display: flex; align-items: center; justify-content: space-between; gap: 4px;
+  padding: 0 4px 0 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface, #fff);
+  color: var(--text); font: inherit; font-size: .86rem; text-transform: none; letter-spacing: 0;
 }
-#tools select.font { width: 10.5rem; }
-#tools select.size { width: 4.2rem; }
-#tools select:disabled { opacity: .4; }
+#tools button.pick span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; }
+#tools button.pick svg { flex: none; width: 14px; height: 14px; color: var(--muted); }
+#tools button.pick.font { width: 10rem; }
+#tools button.pick.size { width: 3.9rem; }
+#tools button.pick.style { width: 8.6rem; }
+#tools button.pick + button.pick { margin-left: .3rem; }
+#tools span.label { flex: none; min-width: 3.2rem; text-align: center; font-size: .84rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+#popover .menu.list { max-height: min(60vh, 26rem); overflow-y: auto; min-width: 9rem; }
+#popover .menu.list button { justify-content: flex-start; padding: .32rem .7rem; font-size: .92rem; }
+#popover .menu.list.size button { font-variant-numeric: tabular-nums; }
+#popover .menu.list button.on { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+#popover .menu.list.style button[data-style="Title"] { font-size: 1.25rem; font-weight: 700; }
+#popover .menu.list.style button[data-style="Subtitle"] { font-size: 1.05rem; }
+#popover .menu.list.style button[data-style="Heading 1"] { font-size: 1.15rem; font-weight: 700; }
+#popover .menu.list.style button[data-style="Heading 2"] { font-size: 1.05rem; font-weight: 700; }
+#popover .menu.list.style button[data-style="Heading 3"] { font-weight: 700; }
+#popover .menu.list.style button[data-style="Quotations"] { font-style: italic; }
+#popover .form { display: flex; flex-direction: column; gap: .45rem; width: 19rem; max-width: calc(100vw - 2.5rem); }
+#popover .form input, #popover .form textarea {
+  font: inherit; font-size: .92rem; padding: .4rem .55rem; border: 1px solid var(--border); border-radius: 7px;
+  background: var(--surface, #fff); color: var(--text); resize: vertical;
+}
+#popover .form textarea { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .86rem; }
+#popover .form .row { display: flex; gap: .4rem; flex-wrap: wrap; }
+#popover .form .row button, #popover .chips button {
+  margin: 0; width: auto; height: auto; padding: .34rem .7rem; border: 1px solid var(--border); border-radius: 7px;
+  background: var(--surface, #fff); color: var(--text); font: inherit; font-size: .86rem; text-transform: none; letter-spacing: 0; cursor: pointer;
+}
+#popover .form .row button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+#popover .chips { display: flex; flex-wrap: wrap; gap: .3rem; }
+#popover .chips button { padding: .2rem .5rem; font-size: .8rem; }
+#popover .form .note { margin: 0; min-height: 1.1em; font-size: .8rem; color: var(--muted); }
 #popover .menu button:disabled { opacity: .35; }
 #popover .menu button.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 #popover .menu button.on svg { color: var(--accent); }
@@ -181,4 +209,4 @@ body.selecting #qtcanvas { cursor: default !important; }
 
 /* Mode écriture de l'interface épurée : pointeur de texte sur le document (flèche sur une forme
    sélectionnée et sur la barre de défilement). Les modes sélection et tracé ont leur propre pointeur. */
-body.tools-on:not(.selecting):not(.arming):not(.arming-text):not(.shape-on):not(.on-edge) #qtcanvas { cursor: text !important; }
+body[data-kind="writer"].tools-on:not(.selecting):not(.arming):not(.arming-text):not(.shape-on):not(.on-edge) #qtcanvas { cursor: text !important; }

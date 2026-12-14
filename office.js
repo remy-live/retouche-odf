@@ -110,6 +110,7 @@ function updateState() {
     document.body.classList.toggle('tools-on', toolsOn);
     refit();
   }
+  document.body.dataset.kind = docKind;
   $('btn-draw').hidden = !(helper && docKind === 'writer' && shapeSelected && !drawing);
   $('draw-tools').hidden = !drawing;
   document.body.classList.toggle('drawing', drawing);
@@ -146,9 +147,8 @@ function onThreadMessage(e, onReady) {
     if (arming && shapeSelected && !settling) {
       settling = true;
       lastDrawn = Date.now();
-      // La forme vient d'être tracée, déjà aux bonnes couleurs ; les tirets, eux, s'ajoutent après coup.
-      const dashed = nextStyle.LineStyle === 'DASH' && nextStyle.LineDash
-        ? call('shapeStyle', { props: { LineStyle: 'DASH', LineDash: nextStyle.LineDash }, record: false }) : Promise.resolve();
+      // La forme vient d'être tracée, déjà au style choisi (couleurs, épaisseur, tirets).
+      const dashed = Promise.resolve();
       // Tracé à la suite : le même outil est repris aussitôt (sauf la zone de texte, où l'on tape).
       const done = () => { settling = false; lastDrawn = Date.now(); };
       if (repeatTool && lastTool && lastTool !== 'DrawText') dashed.then(() => call('armTool', { command: lastTool, props: {} })).catch(fail).finally(done);   // le style de l'outil est déjà réglé
@@ -518,6 +518,15 @@ const readDoc = () => window.FS.readFile(savePath).slice().buffer;
 // ---------- Interface épurée / complète ----------
 
 // Fait correspondre la fenêtre de LibreOffice à la taille de la zone d'affichage.
+// La barre d'outils passe sur deux lignes quand la fenêtre est étroite : le document se place juste dessous.
+new ResizeObserver(() => {
+  const height = $('tools').offsetHeight;
+  if (!height) { document.body.style.removeProperty('--tools'); return; }
+  if (document.body.style.getPropertyValue('--tools') === height + 'px') return;
+  document.body.style.setProperty('--tools', height + 'px');
+  window.dispatchEvent(new Event('resize'));
+}).observe($('tools'));
+
 function refit() {
   window.dispatchEvent(new Event('resize'));
   setTimeout(() => window.dispatchEvent(new Event('resize')), 500);
@@ -570,6 +579,28 @@ document.addEventListener('keydown', (ev) => {
     if (!drawing && !$('btn-save').disabled) $('btn-save').click();
     return;
   }
+  // Rechercher et dupliquer : ces raccourcis sont les nôtres, même quand le document a le focus.
+  if (mod && !drawing && (key === 'f' || key === 'h') && searchButton && !searchButton.hidden) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (!popoverOpen('search')) openSearch(searchButton);
+    else $('popover').querySelector('input').focus();
+    return;
+  }
+  if (mod && key === 'd' && !drawing && docKind === 'writer' && shapeSelected) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    act('duplicate');
+    return;
+  }
+  // Annuler et rétablir passent toujours par la commande : la touche seule restait parfois sans effet
+  // juste après une action lancée depuis nos barres (duplication, répartition…).
+  if (mod && !ev.altKey && (key === 'z' || key === 'y') && !ev.target.closest?.('input, select, textarea')) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    run(key === 'y' || ev.shiftKey ? 'Redo' : 'Undo');
+    return;
+  }
   if (ev.target === $('qtcanvas') || ev.target.closest?.('input, select, textarea')) return;
   const command = mod ? (key === 'z' && ev.shiftKey ? 'Redo' : SHORTCUTS[key]) : (key === 'delete' ? 'Delete' : null);
   if (command) { ev.preventDefault(); run(command); }
@@ -589,34 +620,83 @@ document.addEventListener('keyup', (ev) => {
 
 // Chaque outil envoie une commande LibreOffice (« .uno:… »). Les outils qui vont ensemble
 // (alignement, tableau, formes) sont regroupés sous un seul bouton qui ouvre un petit panneau.
+const W = ['writer'], C = ['calc'], DI = ['draw', 'impress'], WDI = ['writer', 'draw', 'impress'], WC = ['writer', 'calc'];
+const ALIGN_TEXT = { group: 'align', icon: 'left', title: 'Alignement', reflect: true, tools: [
+  { command: 'LeftPara', icon: 'left', title: 'Aligner à gauche' },
+  { command: 'CenterPara', icon: 'center', title: 'Centrer' },
+  { command: 'RightPara', icon: 'right', title: 'Aligner à droite' },
+  { command: 'JustifyPara', icon: 'justify', title: 'Justifier' },
+] };
+// kinds : types de documents où le groupe (ou l'outil) a un sens ; absent : partout.
 const TOOL_GROUPS = [
   { tools: [
-    { command: 'Undo', icon: 'undo', title: 'Annuler' },
-    { command: 'Redo', icon: 'redo', title: 'Rétablir' },
+    { command: 'Undo', icon: 'undo', title: 'Annuler (Ctrl+Z)' },
+    { command: 'Redo', icon: 'redo', title: 'Rétablir (Ctrl+Y)' },
+    { command: 'FormatPaintbrush', icon: 'brush', title: 'Reproduire la mise en forme : cliquer ici, puis sur le texte ou la forme à mettre en forme' },
   ] },
-  { writer: true, tools: [
-    { select: 'font', command: 'CharFontName', title: 'Police' },
-    { select: 'size', command: 'FontHeight', title: 'Taille du texte' },
+  { tools: [
+    { pick: 'style', command: 'StyleApply', title: 'Style de paragraphe', kinds: W },
+    { pick: 'font', command: 'CharFontName', title: 'Police' },
+    { pick: 'size', command: 'FontHeight', title: 'Taille du texte' },
   ] },
-  { writer: true, tools: [
-    { command: 'Bold', icon: 'bold', title: 'Gras' },
-    { command: 'Italic', icon: 'italic', title: 'Italique' },
-    { command: 'Underline', icon: 'underline', title: 'Souligné' },
+  { tools: [
+    { command: 'Bold', icon: 'bold', title: 'Gras (Ctrl+B)' },
+    { command: 'Italic', icon: 'italic', title: 'Italique (Ctrl+I)' },
+    { command: 'Underline', icon: 'underline', title: 'Souligné (Ctrl+U)' },
     { colors: 'Color', icon: 'color', title: 'Couleur du texte', swatch: '--swatch' },
-    { colors: 'CharBackColor', icon: 'highlight', title: 'Surlignage', swatch: '--swatch-highlight', none: 'Aucun surlignage' },
-    { colors: 'BackgroundColor', icon: 'fill', title: 'Couleur de fond (paragraphe ou cellules)', swatch: '--swatch-fill', none: 'Aucun fond' },
+    { colors: 'CharBackColor', icon: 'highlight', title: 'Surlignage', swatch: '--swatch-highlight', none: 'Aucun surlignage', kinds: W },
+    { colors: 'BackgroundColor', icon: 'fill', title: 'Couleur de fond (paragraphe ou cellules)', swatch: '--swatch-fill', none: 'Aucun fond', kinds: WC },
   ] },
-  { writer: true, when: 'text', tools: [
-    { group: 'align', icon: 'left', title: 'Alignement', reflect: true, tools: [
-      { command: 'LeftPara', icon: 'left', title: 'Aligner à gauche' },
-      { command: 'CenterPara', icon: 'center', title: 'Centrer' },
-      { command: 'RightPara', icon: 'right', title: 'Aligner à droite' },
-      { command: 'JustifyPara', icon: 'justify', title: 'Justifier' },
-    ] },
+  { kinds: W, when: 'text', tools: [
+    ALIGN_TEXT,
     { command: 'DefaultBullet', icon: 'bullets', title: 'Liste à puces' },
     { command: 'DefaultNumbering', icon: 'numbers', title: 'Liste numérotée' },
   ] },
-  { writer: true, when: 'text', tools: [
+  { kinds: DI, tools: [
+    ALIGN_TEXT,
+    { command: 'DefaultBullet', icon: 'bullets', title: 'Liste à puces' },
+    { command: 'DefaultNumbering', icon: 'numbers', title: 'Liste numérotée' },
+  ] },
+  // Tableur : alignement des cellules, formats de nombre, lignes et colonnes, tri, somme.
+  { kinds: C, tools: [
+    { group: 'cellAlign', icon: 'left', title: 'Alignement dans les cellules', tools: [
+      { command: 'CommonAlignLeft', icon: 'left', title: 'À gauche' },
+      { command: 'CommonAlignHorizontalCenter', icon: 'center', title: 'Centré' },
+      { command: 'CommonAlignRight', icon: 'right', title: 'À droite' },
+      { command: 'CommonAlignJustified', icon: 'justify', title: 'Justifié' },
+      { rule: true },
+      { command: 'CommonAlignTop', icon: 'cellTop', title: 'En haut' },
+      { command: 'CommonAlignVerticalCenter', icon: 'cellMiddle', title: 'Au milieu' },
+      { command: 'CommonAlignBottom', icon: 'cellBottom', title: 'En bas' },
+    ] },
+    { command: 'WrapText', icon: 'wrapText', title: 'Renvoyer le texte à la ligne dans la cellule' },
+    { command: 'ToggleMergeCells', icon: 'merge', title: 'Fusionner les cellules (ou les séparer)' },
+  ] },
+  { kinds: C, tools: [
+    { group: 'number', icon: 'number', title: 'Format des nombres', tools: [
+      { command: 'NumberFormatStandard', icon: 'number', title: 'Standard' },
+      { command: 'NumberFormatDecimal', icon: 'number', title: 'Nombre (deux décimales)' },
+      { command: 'NumberFormatPercent', icon: 'number', title: 'Pourcentage' },
+      { command: 'NumberFormatCurrency', icon: 'number', title: 'Monétaire' },
+      { command: 'NumberFormatDate', icon: 'number', title: 'Date' },
+      { rule: true },
+      { command: 'NumberFormatIncDecimals', icon: 'plus', title: 'Une décimale de plus' },
+      { command: 'NumberFormatDecDecimals', icon: 'close', title: 'Une décimale de moins' },
+    ] },
+    { group: 'cells', icon: 'table', title: 'Lignes et colonnes', tools: [
+      { command: 'InsertRowsBefore', icon: 'rowAddUp', title: 'Insérer une ligne au-dessus' },
+      { command: 'InsertRowsAfter', icon: 'rowAdd', title: 'Insérer une ligne en dessous' },
+      { command: 'InsertColumnsBefore', icon: 'colAddLeft', title: 'Insérer une colonne à gauche' },
+      { command: 'InsertColumnsAfter', icon: 'colAdd', title: 'Insérer une colonne à droite' },
+      { rule: true },
+      { command: 'DeleteRows', icon: 'rowDelete', title: 'Supprimer les lignes' },
+      { command: 'DeleteColumns', icon: 'colDelete', title: 'Supprimer les colonnes' },
+    ] },
+    { command: 'SortAscending', icon: 'sortAsc', title: 'Trier dans l\'ordre croissant' },
+    { command: 'SortDescending', icon: 'sortDesc', title: 'Trier dans l\'ordre décroissant' },
+    { command: 'AutoSum', icon: 'sum', title: 'Somme' },
+  ] },
+  { kinds: W, when: 'text', tools: [
     { group: 'table', icon: 'table', title: 'Tableau', grid: true, tools: [
       { command: 'InsertRowsAfter', icon: 'rowAdd', title: 'Ajouter une ligne en dessous' },
       { command: 'InsertColumnsAfter', icon: 'colAdd', title: 'Ajouter une colonne à droite' },
@@ -625,9 +705,13 @@ const TOOL_GROUPS = [
       { command: 'MergeCells', icon: 'merge', title: 'Fusionner les cellules sélectionnées' },
     ] },
     { command: 'InsertPagebreak', icon: 'pagebreak', title: 'Saut de page' },
+    { panel: 'formula', icon: 'formula', title: 'Formule mathématique (insérer, ou modifier celle qui est sélectionnée)' },
   ] },
-  { writer: true, tools: [
-    { toggle: 'select', icon: 'pointer', title: 'Sélectionner des formes : cliquer dessus ou les encadrer (Échap pour revenir à l\'écriture)' },
+  { kinds: WC, tools: [
+    { panel: 'search', icon: 'search', title: 'Rechercher et remplacer (Ctrl+F)' },
+  ] },
+  { kinds: WDI, tools: [
+    { toggle: 'select', icon: 'pointer', title: 'Sélectionner des formes : cliquer dessus ou les encadrer (Échap pour revenir à l\'écriture)', kinds: W },
     { group: 'shapes', icon: 'shapes', title: 'Dessin', tiles: true, tools: [
       { command: 'Line', icon: 'line', title: 'Ligne' },
       { command: 'LineArrowEnd', icon: 'arrowLine', title: 'Flèche' },
@@ -663,8 +747,8 @@ const TOOL_GROUPS = [
     ] },
     { toggle: 'repeat', icon: 'repeat', title: 'Tracer à la suite : garder le même outil (Échap pour arrêter)' },
   ] },
-  // Style du dessin : ces outils n'apparaissent que lorsqu'une forme est sélectionnée.
-  { writer: true, when: 'shape', tools: [
+  // Style du dessin : appliqué à la forme sélectionnée, sinon retenu pour les prochains tracés.
+  { kinds: WDI, when: 'shape', tools: [
     { colors: 'FillColor', shape: true, icon: 'fill', title: 'Remplissage de la forme', swatch: '--swatch-fill', none: 'Aucun remplissage' },
     { colors: 'LineColor', shape: true, icon: 'stroke', title: 'Couleur du contour', swatch: '--swatch-stroke', none: 'Aucun contour' },
     { group: 'stroke', icon: 'strokeWidth', title: 'Trait : épaisseur, pointillés, flèches', tools: [
@@ -681,37 +765,73 @@ const TOOL_GROUPS = [
       { props: { LineStartName: '', LineEndName: 'Arrow' }, icon: 'arrowLine', title: 'Flèche à la fin' },
       { props: { LineStartName: 'Arrow', LineEndName: 'Arrow' }, icon: 'arrowBoth', title: 'Flèche aux deux bouts' },
     ] },
+    { group: 'objAlign', icon: 'objAlign', title: 'Aligner et répartir les formes', tools: [
+      { command: 'ObjectAlignLeft', icon: 'objLeft', title: 'Aligner à gauche' },
+      { command: 'AlignCenter', icon: 'objCenter', title: 'Centrer horizontalement' },
+      { command: 'ObjectAlignRight', icon: 'objRight', title: 'Aligner à droite' },
+      { command: 'AlignUp', icon: 'objTop', title: 'Aligner en haut' },
+      { command: 'AlignMiddle', icon: 'objMiddle', title: 'Centrer verticalement' },
+      { command: 'AlignDown', icon: 'objBottom', title: 'Aligner en bas' },
+      { rule: true },
+      { action: 'distributeX', icon: 'spreadH', title: 'Répartir horizontalement (3 formes ou plus)' },
+      { action: 'distributeY', icon: 'spreadV', title: 'Répartir verticalement (3 formes ou plus)' },
+      { rule: true },
+      { command: 'GridVisible', icon: 'gridShow', title: 'Afficher la grille' },
+      { command: 'GridUse', icon: 'gridSnap', title: 'Aimanter à la grille' },
+    ] },
     { group: 'arrange', icon: 'layers', title: 'Disposition', tools: [
+      { action: 'duplicate', icon: 'duplicate', title: 'Dupliquer (Ctrl+D)', kinds: W },
+      { rule: true, kinds: W },
       { command: 'BringToFront', icon: 'toFront', title: 'Mettre au premier plan' },
-      { command: 'ObjectForwardOne', icon: 'forwardOne', title: "Avancer d'un cran" },
-      { command: 'ObjectBackOne', icon: 'backOne', title: "Reculer d'un cran" },
+      { command: 'ObjectForwardOne', icon: 'forwardOne', title: "Avancer d'un cran", kinds: W },
+      { command: 'ObjectBackOne', icon: 'backOne', title: "Reculer d'un cran", kinds: W },
+      { command: 'Forward', icon: 'forwardOne', title: "Avancer d'un cran", kinds: DI },
+      { command: 'Backward', icon: 'backOne', title: "Reculer d'un cran", kinds: DI },
       { command: 'SendToBack', icon: 'toBack', title: "Mettre à l'arrière-plan" },
       { rule: true },
       { command: 'FormatGroup', icon: 'group', title: 'Grouper les formes sélectionnées' },
       { command: 'FormatUngroup', icon: 'ungroup', title: 'Dissocier le groupe' },
       { rule: true },
-      { command: 'FlipHorizontal', icon: 'flipH', title: 'Retourner horizontalement' },
-      { command: 'FlipVertical', icon: 'flipV', title: 'Retourner verticalement' },
+      { command: 'FlipHorizontal', icon: 'flipH', title: 'Retourner horizontalement', kinds: W },
+      { command: 'FlipVertical', icon: 'flipV', title: 'Retourner verticalement', kinds: W },
+      { command: 'MirrorHorz', icon: 'flipH', title: 'Retourner horizontalement', kinds: DI },
+      { command: 'MirrorVert', icon: 'flipV', title: 'Retourner verticalement', kinds: DI },
       { command: 'ToggleObjectRotateMode', icon: 'rotate', title: 'Pivoter (poignées de rotation)' },
     ] },
-    { group: 'wrap', icon: 'wrap', title: 'Habillage par le texte', tools: [
+    { group: 'wrap', icon: 'wrap', title: 'Habillage par le texte', kinds: W, tools: [
       { command: 'WrapOff', icon: 'wrapNone', title: 'Texte au-dessus et en dessous' },
       { command: 'WrapOn', icon: 'wrap', title: 'Texte autour de la forme' },
       { command: 'WrapThrough', icon: 'wrapThrough', title: 'Forme par-dessus le texte' },
     ] },
     { command: 'Delete', icon: 'trash', title: 'Supprimer la forme' },
   ] },
+  // Diapositives (ou pages d'un dessin).
+  { kinds: DI, tools: [
+    { action: 'slidePrev', icon: 'prev', title: 'Page précédente' },
+    { label: 'slide', title: 'Page affichée' },
+    { action: 'slideNext', icon: 'next', title: 'Page suivante' },
+    { group: 'slides', icon: 'slides2', title: 'Diapositives et pages', tools: [
+      { command: 'InsertPage', icon: 'slideAdd', title: 'Nouvelle page' },
+      { command: 'DuplicatePage', icon: 'duplicate', title: 'Dupliquer la page' },
+      { command: 'DeletePage', icon: 'slideDelete', title: 'Supprimer la page' },
+    ] },
+  ] },
   { tools: [
     { command: 'ZoomMinus', icon: 'zoomOut', title: "Réduire l'affichage" },
     { command: 'ZoomPlus', icon: 'zoomIn', title: "Agrandir l'affichage" },
-    { command: 'ZoomPageWidth', icon: 'fitWidth', title: 'Ajuster à la largeur de la page', writer: true },
+    { command: 'ZoomPageWidth', icon: 'fitWidth', title: 'Ajuster à la largeur de la page', kinds: W },
+    { command: 'ZoomPage', icon: 'fitWidth', title: 'Afficher la page entière', kinds: DI },
   ] },
 ];
+const fits = (item) => !item.kinds || item.kinds.includes(docKind);
 
 const COLORS = ['#000000', '#555555', '#c9211e', '#e8590c', '#f2a900', '#2a9d3f', '#1a6b4f', '#1c7ed6', '#2a3f9d', '#7b2d8e', '#c2255c', '#ffffff'];
 // Pour le surlignage et le fond : des teintes claires, sur lesquelles le texte reste lisible.
 const SOFT_COLORS = ['#ffff00', '#ffe066', '#ffd8a8', '#ffc9c9', '#fcc2d7', '#eebefa', '#d0bfff', '#a5d8ff', '#99e9f2', '#b2f2bb', '#d8f5a2', '#e9ecef'];
 const SIZES = [8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 22, 24, 28, 32, 36, 48, 72];
+// Styles de paragraphe proposés : nom interne de LibreOffice → nom affiché.
+const STYLES = [['Standard', 'Style par défaut'], ['Text body', 'Corps de texte'], ['Title', 'Titre principal'], ['Subtitle', 'Sous-titre'],
+  ['Heading 1', 'Titre 1'], ['Heading 2', 'Titre 2'], ['Heading 3', 'Titre 3'], ['Quotations', 'Citation'], ['List Bullet', 'Liste à puces'], ['List Number', 'Liste numérotée']];
 const BASE_FONTS = ['Liberation Sans', 'Liberation Serif', 'Liberation Mono', 'Carlito', 'Caladea', 'DejaVu Sans', 'DejaVu Serif', 'Noto Sans', 'Noto Serif'];
 
 const toolButtons = new Map();   // commande → bouton de la barre
@@ -720,7 +840,13 @@ const toolStates = new Map();    // commande → dernier état reçu de LibreOff
 const popButtons = new Map();    // commande → bouton du panneau ouvert
 const groupOf = new Map();       // commande → { tool, button } du groupe qui la contient
 
-const run = (command, args) => { call('dispatch', { command, args }).catch(fail); $('qtcanvas').focus(); };
+// Les commandes partent l'une après l'autre, avec un court répit : envoyées en rafale, LibreOffice en perdait.
+let queue = Promise.resolve();
+const run = (command, args) => {
+  $('qtcanvas').focus();
+  queue = queue.then(() => call('dispatch', { command, args })).catch(fail).then(() => new Promise((done) => setTimeout(done, 40)));
+  return queue;
+};
 
 function toolButton(tool) {
   const button = document.createElement('button');
@@ -741,40 +867,82 @@ async function fontChoices() {
   return [...names.values()].sort((x, y) => x.localeCompare(y, 'fr'));
 }
 
-async function buildSelect(tool) {
-  const select = document.createElement('select');
-  select.title = tool.title;
-  select.setAttribute('aria-label', tool.title);
-  select.className = tool.select;
-  const values = tool.select === 'font' ? await fontChoices() : SIZES;
-  select.replaceChildren(...values.map((v) => new Option(String(v).replace('.', ','), v)));
-  select.addEventListener('change', () => {
-    // La liste a pris le focus : on le rend d'abord au document, sinon LibreOffice ignore parfois la commande.
-    const [command, args] = tool.select === 'font'
-      ? ['CharFontName', { 'CharFontName.FamilyName': select.value }]
-      : ['FontHeight', { 'FontHeight.Height': Number(select.value) }];
-    $('qtcanvas').focus();
-    setTimeout(() => run(command, args), 120);
+/** Liste déroulante maison (police, taille, style). Contrairement à une liste du navigateur, elle ne prend
+ *  pas le focus : le document garde son curseur et sa sélection, et la commande n'est jamais perdue. */
+function buildPick(tool) {
+  const button = toolButton({ icon: 'caret', title: tool.title });
+  button.className = 'pick ' + tool.pick;
+  button.insertAdjacentHTML('afterbegin', '<span></span>');
+  button.addEventListener('click', async () => {
+    if (popoverOpen(tool.pick)) return closePopover();
+    const current = button.dataset.value || '';
+    const choices = tool.pick === 'font' ? (await fontChoices()).map((f) => [f, f])
+      : tool.pick === 'size' ? SIZES.map((n) => [String(n), String(n).replace('.', ',')])
+      : STYLES;
+    if (current && !choices.some(([value, label]) => value === current || label === current)) choices.unshift([current, current.replace('.', ',')]);
+    const list = Object.assign(document.createElement('div'), { className: 'menu list ' + tool.pick });
+    for (const [value, label] of choices) {
+      const b = document.createElement('button');
+      b.textContent = label;
+      if (tool.pick === 'font') b.style.fontFamily = `"${value}", sans-serif`;
+      if (tool.pick === 'style') b.dataset.style = value;
+      b.classList.toggle('on', value === current || label === current);
+      b.addEventListener('pointerdown', (ev) => ev.preventDefault());
+      b.addEventListener('click', () => {
+        closePopover();
+        if (tool.pick === 'font') run('CharFontName', { 'CharFontName.FamilyName': value });
+        else if (tool.pick === 'size') run('FontHeight', { 'FontHeight.Height': Number(value) });
+        else run('StyleApply', { Style: value, FamilyName: 'ParagraphStyles' });
+      });
+      list.append(b);
+    }
+    showPopover(tool.pick, button, list);
+    list.querySelector('.on')?.scrollIntoView({ block: 'center' });
   });
-  return select;
+  return button;
+}
+
+/** Actions qui ne sont pas de simples commandes LibreOffice. */
+const ACTIONS = {
+  duplicate: () => call('duplicate').then(({ done }) => { if (!done) toast("Sélectionnez d'abord une forme."); }),
+  distributeX: () => distribute('x'),
+  distributeY: () => distribute('y'),
+  slidePrev: () => showSlide(-1),
+  slideNext: () => showSlide(1),
+};
+const act = (name) => { $('qtcanvas').focus(); return ACTIONS[name]().catch(fail); };
+async function distribute(axis) {
+  const { done } = await call('distribute', { axis });
+  if (!done) toast('Sélectionnez au moins trois formes (outil flèche, puis encadrez-les).');
+}
+let slideLabel = null;
+async function showSlide(step = 0) {
+  const { index, count } = await call('slide', { step });
+  if (slideLabel) slideLabel.textContent = (index + 1) + ' / ' + count;
 }
 
 async function buildTools() {
   const bar = $('tools');
   bar.replaceChildren();
   for (const map of [toolButtons, toolSelects, toolStates, groupOf]) map.clear();
+  slideLabel = null;
   const commands = [];
   for (const group of TOOL_GROUPS) {
-    if (group.writer && docKind !== 'writer') continue;
+    if (!fits(group)) continue;
     const first = bar.children.length;
     if (first) bar.append(Object.assign(document.createElement('span'), { className: 'sep' }));
     for (const tool of group.tools) {
-      if (tool.writer && docKind !== 'writer') continue;
-      if (tool.select) {
-        const select = await buildSelect(tool);
-        toolSelects.set(tool.command, select);
+      if (!fits(tool)) continue;
+      if (tool.pick) {
+        const pick = buildPick(tool);
+        toolSelects.set(tool.command, pick);
         commands.push(tool.command);
-        bar.append(select);
+        bar.append(pick);
+        continue;
+      }
+      if (tool.label) {
+        slideLabel = Object.assign(document.createElement('span'), { className: 'label', title: tool.title });
+        bar.append(slideLabel);
         continue;
       }
       const button = toolButton(tool);
@@ -782,6 +950,11 @@ async function buildTools() {
         button.addEventListener('click', () => run(tool.command));
         toolButtons.set(tool.command, button);
         commands.push(tool.command);
+      } else if (tool.action) {
+        button.addEventListener('click', () => act(tool.action));
+      } else if (tool.panel) {
+        button.addEventListener('click', () => (tool.panel === 'search' ? openSearch(button) : openFormula(button)));
+        if (tool.panel === 'search') searchButton = button;
       } else if (tool.toggle === 'select') {
         selectButton = button;
         button.classList.toggle('on', selectMode);
@@ -805,20 +978,23 @@ async function buildTools() {
         button.classList.add('group');
         button.insertAdjacentHTML('beforeend', ICONS.caret);
         button.addEventListener('click', () => openGroup(tool, button));
-        for (const inner of tool.tools) if (inner.command) { groupOf.set(inner.command, { tool, button }); commands.push(inner.command); }
+        for (const inner of tool.tools) if (inner.command && fits(inner)) { groupOf.set(inner.command, { tool, button }); commands.push(inner.command); }
       }
       bar.append(button);
     }
+    // Dans un document texte, les outils de texte s'effacent quand une forme est sélectionnée.
     if (group.when) for (const el of [...bar.children].slice(first)) el.dataset.when = group.when;
+    if (bar.children.length === first + (first ? 1 : 0) && first) bar.lastChild.remove();   // groupe vide : pas de séparateur
   }
   bar.classList.toggle('shape', shapeSelected);
   // LibreOffice nous dira quels outils sont actifs (gras…) ou indisponibles (ligne hors tableau…).
-  const { unknown } = await call('watch', { commands });
+  const { unknown } = await call('watch', { commands: [...new Set(commands)] });
   for (const command of unknown) {
     toolStates.set(command, { unknown: true });
     const el = toolButtons.get(command) || toolSelects.get(command);
     if (el) el.hidden = true;
   }
+  if (slideLabel) showSlide().catch(fail);
 }
 
 function applyState(button, state) {
@@ -835,13 +1011,13 @@ function toolState({ command, enabled, on, value }) {
   toolStates.set(command, state);
   if (toolButtons.has(command)) applyState(toolButtons.get(command), state);
   if (popButtons.has(command)) applyState(popButtons.get(command), state);
-  const select = toolSelects.get(command);
-  if (select) {
-    select.disabled = !enabled;
+  const pick = toolSelects.get(command);
+  if (pick) {
+    pick.disabled = !enabled;
     const text = value == null || value === '' ? '' : String(value);
-    // Valeur absente de la liste (police du document, taille inhabituelle) : on l'ajoute.
-    if (text && ![...select.options].some((o) => o.value === text)) select.add(new Option(text.replace('.', ','), text));
-    select.value = text;
+    pick.dataset.value = text;
+    const known = command === 'StyleApply' && STYLES.find(([name, label]) => name === text || label === text);
+    pick.firstChild.textContent = known ? known[1] : text.replace('.', ',');
   }
   // Le bouton d'un groupe montre l'outil actif (alignement en cours).
   const group = groupOf.get(command);
@@ -978,6 +1154,7 @@ function openGroup(tool, anchor) {
   const list = Object.assign(document.createElement('div'), { className: tool.tiles ? 'tiles' : 'menu' });
   const buttons = [];
   for (const inner of tool.tools) {
+    if (!fits(inner)) continue;
     if (inner.rule) { list.append(document.createElement('hr')); continue; }
     const b = toolButton(inner);
     if (!tool.tiles) {
@@ -986,6 +1163,7 @@ function openGroup(tool, anchor) {
     }
     b.addEventListener('click', () => {
       if (inner.props) shapeStyle(inner.props);
+      else if (inner.action) act(inner.action);
       else if (tool.group === 'shapes') {
         // L'outil d'abord, puis son style par défaut : l'aperçu du tracé a ainsi les bonnes couleurs.
         call('armTool', { command: inner.command, props: nextStyle }).catch(fail);
@@ -1001,6 +1179,84 @@ function openGroup(tool, anchor) {
   content.push(list);
   showPopover(tool.group, anchor, ...content);
   for (const [command, b] of buttons) { popButtons.set(command, b); applyState(b, toolStates.get(command)); }
+}
+
+// ---------- Rechercher et remplacer ----------
+
+let searchButton = null;
+let searchText = '';
+function openSearch(anchor) {
+  if (popoverOpen('search')) return closePopover();
+  const field = (label, value) => {
+    const input = Object.assign(document.createElement('input'), { type: 'text', value, placeholder: label });
+    input.setAttribute('aria-label', label);
+    return input;
+  };
+  const what = field('Rechercher', searchText), by = field('Remplacer par', '');
+  const note = Object.assign(document.createElement('p'), { className: 'note' });
+  const button = (label, action, primary) => {
+    const b = Object.assign(document.createElement('button'), { textContent: label, className: primary ? 'primary' : '' });
+    b.addEventListener('click', () => action().catch(fail));
+    return b;
+  };
+  const go = async (args) => {
+    searchText = what.value;
+    if (!searchText) { note.textContent = 'Tapez le texte à chercher.'; return; }
+    const result = await call('find', { text: searchText, ...args });
+    note.textContent = result.replaced !== undefined && args.all ? (result.replaced ? result.replaced + ' remplacement' + (result.replaced > 1 ? 's' : '') : 'Texte introuvable.')
+      : !result.found ? (result.replaced ? 'Remplacé ; plus aucune occurrence.' : 'Texte introuvable.')
+      : result.wrapped ? 'Reprise au début du document.' : '';
+  };
+  const row = Object.assign(document.createElement('div'), { className: 'row' });
+  row.append(button('Suivant', () => go({}), true), button('Remplacer', () => go({ replace: by.value })), button('Tout remplacer', () => go({ replace: by.value, all: true })));
+  for (const input of [what, by]) input.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') { ev.preventDefault(); go(input === by ? { replace: by.value } : {}).catch(fail); }
+    if (ev.key === 'Escape') { closePopover(); $('qtcanvas').focus(); }
+  });
+  const box = Object.assign(document.createElement('div'), { className: 'form' });
+  box.append(what, by, row, note);
+  showPopover('search', anchor, popTitle('Rechercher et remplacer'), box);
+  what.focus();
+  what.select();
+}
+
+// ---------- Formules mathématiques ----------
+
+// Modèles proposés : libellé, puis texte dans la syntaxe de LibreOffice Math.
+const FORMULAS = [['Fraction', '{a} over {b}'], ['Puissance', 'x^2'], ['Indice', 'x_1'], ['Racine', 'sqrt{x}'], ['Racine n-ième', 'nroot{3}{x}'],
+  ['Produit', 'a times b'], ['Division', 'a div b'], ['≤ ≥ ≠', 'a <= b >= c <> d'], ['±', '+- a'], ['Parenthèses', 'left( {a} over {b} right)'],
+  ['Vecteur', 'vec u'], ['Angle', 'widehat{ABC}'], ['π', '%pi'], ['Somme', 'sum from{i=1} to{n} i'], ['Système', 'left lbrace stack{x + y = 5 # x - y = 1} right none']];
+async function openFormula(anchor) {
+  if (popoverOpen('formula')) return closePopover();
+  const { text } = await call('formula', { read: true });
+  const area = Object.assign(document.createElement('textarea'), { rows: 3, value: text || '', placeholder: 'Par exemple : x = {-b +- sqrt{b^2 - 4ac}} over {2a}' });
+  area.setAttribute('aria-label', 'Formule');
+  const chips = Object.assign(document.createElement('div'), { className: 'chips' });
+  for (const [label, code] of FORMULAS) {
+    const b = Object.assign(document.createElement('button'), { textContent: label, title: code });
+    b.addEventListener('pointerdown', (ev) => ev.preventDefault());
+    b.addEventListener('click', () => { area.setRangeText(code, area.selectionStart, area.selectionEnd, 'end'); area.focus(); });
+    chips.append(b);
+  }
+  const ok = Object.assign(document.createElement('button'), { className: 'primary', textContent: text == null ? 'Insérer' : 'Modifier la formule' });
+  const apply = async () => {
+    if (!area.value.trim()) return;
+    await call('formula', { text: area.value });
+    setTimeout(() => call('tidy').catch(() => {}), 400);   // LibreOffice rouvre sa barre d'état après une insertion d'objet
+    closePopover();
+    $('qtcanvas').focus();
+  };
+  ok.addEventListener('click', () => apply().catch(fail));
+  area.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); apply().catch(fail); }
+    if (ev.key === 'Escape') { closePopover(); $('qtcanvas').focus(); }
+  });
+  const row = Object.assign(document.createElement('div'), { className: 'row' });
+  row.append(ok);
+  const box = Object.assign(document.createElement('div'), { className: 'form' });
+  box.append(area, chips, row, Object.assign(document.createElement('p'), { className: 'note', textContent: 'Cliquez sur une formule du document, puis sur ce bouton, pour la modifier.' }));
+  showPopover('formula', anchor, popTitle(text == null ? 'Insérer une formule' : 'Modifier la formule'), box);
+  area.focus();
 }
 
 function closePopover() { $('popover').hidden = true; popButtons.clear(); }

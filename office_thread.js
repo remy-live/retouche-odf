@@ -41,7 +41,9 @@ const FILTERS = { odt: 'writer8', ott: 'writer8_template', odg: 'draw8', otg: 'd
 
 const watchers = [];     // écouteurs d'état, gardés en vie
 const latest = {};       // dernier état connu de chaque commande suivie (active ?)
+let fullUi = false;      // interface complète de LibreOffice affichée
 let drawModel = null;    // document Draw temporaire, pendant l'édition d'un dessin
+let lastFound = null;    // dernière cellule trouvée par la recherche (tableur)
 let edit = null;         // dessin d'origine et son placement dans le document
 
 // Propriétés qui fixent la place d'un dessin dans un document texte.
@@ -151,16 +153,27 @@ function nativeStyle(controller, props) {
   const send = (command, name, value) => { try { done[command] = run(controller, command, arg(name, value)); } catch (e) { done[command] = String(e); } };
   if (props.FillStyle) send('FillStyle', 'FillStyle', css.drawing.FillStyle[props.FillStyle]);
   if (props.FillColor !== undefined && props.FillStyle !== 'NONE') send('FillColor', 'FillColor', long(props.FillColor));
-  if (props.LineStyle && props.LineStyle !== 'DASH') send('XLineStyle', 'XLineStyle', css.drawing.LineStyle[props.LineStyle]);
+  if (props.LineStyle) send('XLineStyle', 'XLineStyle', css.drawing.LineStyle[props.LineStyle]);
+  if (props.LineStyle === 'DASH' && props.LineDash) {
+    const short = (n) => new zetajs.Any(zetajs.type.short, n);
+    const d = DASHES[props.LineDash];
+    const url = zHT.transformUrl('LineDash');
+    const dispatcher = zHT.queryDispatch(controller, url);
+    done.LineDash = !!dispatcher;
+    dispatcher?.dispatch(url, [['Style', short(d.round ? 1 : 0)], ['Dots', short(d.dots)], ['DotLen', long(d.dotLen)], ['Dashes', short(d.dashes)], ['DashLen', long(d.dashLen)], ['Distance', long(d.distance)]]
+      .map(([Name, Value]) => new css.beans.PropertyValue({ Name: 'LineDash.' + Name, Value })));
+  }
   if (props.LineColor !== undefined && props.LineStyle !== 'NONE') send('XLineColor', 'XLineColor', long(props.LineColor));
-  if (props.LineWidth !== undefined) send('LineWidth', 'LineWidth', long(props.LineWidth));
+  // Dans un document texte, cette commande compte en twips (1/1440 de pouce) et non en centièmes de millimètre.
+  const writer = controller.getModel().supportsService('com.sun.star.text.TextDocument');
+  if (props.LineWidth !== undefined) send('LineWidth', 'LineWidth', long(writer ? Math.round(props.LineWidth * 1440 / 2540) : props.LineWidth));
   return done;
 }
-const dashes = () => ({
-  dash: { Style: css.drawing.DashStyle.RECT, Dots: 0, DotLen: 0, Dashes: 1, DashLen: 200, Distance: 150 },
-  dot: { Style: css.drawing.DashStyle.ROUND, Dots: 1, DotLen: 0, Dashes: 0, DashLen: 0, Distance: 120 },
-});
-const NATIVE_STYLE = new Set(['FillStyle', 'FillColor', 'LineColor', 'LineWidth']);
+const DASHES = {
+  dash: { round: false, dots: 0, dotLen: 0, dashes: 1, dashLen: 200, distance: 150 },
+  dot: { round: true, dots: 1, dotLen: 0, dashes: 0, dashLen: 0, distance: 120 },
+};
+const NATIVE_STYLE = new Set(['FillStyle', 'FillColor', 'LineStyle', 'LineDash', 'LineColor', 'LineWidth']);
 
 /** Envoie une commande « .uno: » ; renvoie false si LibreOffice ne la propose pas ici. */
 function run(controller, command, params = []) {
@@ -309,10 +322,22 @@ const handlers = {
     closeDraw();
     return { replaced, sizes, reason };
   },
+  /** Masque de nouveau les barres de LibreOffice (elles reviennent après l'insertion d'un objet). */
+  tidy() {
+    if (fullUi) return {};
+    const layout = (drawModel || xModel).getCurrentController().getFrame().getPropertyValue('LayoutManager');
+    const shown = [];
+    for (const bar of ['private:resource/statusbar/statusbar', 'private:resource/menubar/menubar']) {
+      try { if (layout.isElementVisible(bar)) { shown.push(bar); layout.hideElement(bar); } } catch (e) { console.warn(e); }
+    }
+    layout.setVisible(false);
+    return { shown };
+  },
   /** Interface épurée (document seul) ou interface LibreOffice complète. */
   ui({ full }) {
     const controller = xModel.getCurrentController();
     const layout = controller.getFrame().getPropertyValue('LayoutManager');
+    fullUi = full;
     layout.setVisible(full); // menus, barres d'outils, barre latérale, barre d'état
     const flag = (name, value) => [new css.beans.PropertyValue({ Name: name, Value: value })];
     const done = {};
@@ -325,6 +350,7 @@ const handlers = {
   dispatch({ command, args }) {
     const params = Object.entries(args || {}).map(([Name, value]) => new css.beans.PropertyValue({
       Name, Value: Name === 'FontHeight.Height' ? new zetajs.Any(zetajs.type.float, value)
+        : value && value.type ? new zetajs.Any(zetajs.type[value.type], value.value)
         : Number.isInteger(value) ? new zetajs.Any(zetajs.type.long, value) : value,
     }));
     return { done: run((drawModel || xModel).getCurrentController(), command, params) };
@@ -357,8 +383,186 @@ const handlers = {
     return {};
   },
   /** Nombre de formes de la page de dessin (pour les tests). */
+  /** Insère une formule (syntaxe de LibreOffice Math) au curseur, ou modifie la formule sélectionnée. */
+  formula({ text, read }) {
+    const controller = xModel.getCurrentController();
+    let current = null;
+    try {
+      const selected = zetajs.fromAny(controller.getSelection());
+      const embedded = selected.queryInterface(zetajs.type.interface(css.document.XEmbeddedObjectSupplier));
+      current = plain(embedded) && plain(embedded).getEmbeddedObject();
+      if (current && current.getPropertyValue('Formula') === undefined) current = null;
+    } catch { current = null; }
+    if (read) return { text: current ? current.getPropertyValue('Formula') : null };
+    if (current) { current.setPropertyValue('Formula', text); xModel.setModified(true); return { edited: true }; }
+    const object = xModel.createInstance('com.sun.star.text.TextEmbeddedObject');
+    object.setPropertyValue('CLSID', '078B7ABA-54FC-457F-8551-6147e776a997');
+    object.setPropertyValue('AnchorType', css.text.TextContentAnchorType.AS_CHARACTER);
+    const cursor = controller.getViewCursor();
+    cursor.getText().insertTextContent(cursor, object, false);
+    object.getEmbeddedObject().setPropertyValue('Formula', text);
+    return { inserted: true };
+  },
+  /** Duplique les formes sélectionnées, légèrement décalées ; la copie devient la sélection. */
+  duplicate() {
+    const controller = xModel.getCurrentController();
+    const shapes = selectedShapes(xModel);
+    if (!shapes) return { done: 0 };
+    const transferable = controller.getTransferable();
+    const page = xModel.getDrawPage();
+    const known = [];
+    for (let i = 0; i < page.getCount(); i++) known.push(page.getByIndex(i));
+    const first = shapes.getByIndex(0);
+    let anchor = null;
+    try { anchor = plain(first).getAnchor(); } catch { /* ancré à la page */ }
+    let placed = false;
+    if (anchor) { try { placed = controller.select(anchor.getStart()); } catch { /* ancre indisponible */ } }
+    if (!placed || selectedShapes(xModel)) controller.select(controller.getViewCursor());
+    let undo = null;
+    try { undo = xModel.getUndoManager(); undo.enterUndoContext('Dupliquer'); } catch { undo = null; }
+    let done = 0;
+    try {
+      controller.insertTransferable(transferable);
+      for (let i = 0; i < page.getCount(); i++) {
+        const shape = page.getByIndex(i);
+        if (known.some((k) => sameObject(k, shape))) continue;
+        const at = shape.getPosition();
+        shape.setPosition(new css.awt.Point({ X: at.X + 500, Y: at.Y + 500 }));
+        if (!done) controller.select(shape);
+        done++;
+      }
+    } finally { try { undo?.leaveUndoContext(); } catch (e) { console.warn(e); } }
+    return { done };
+  },
+  /** Répartit régulièrement les formes sélectionnées (au moins trois), horizontalement ou verticalement. */
+  distribute({ axis }) {
+    const model = drawModel || xModel;
+    const shapes = selectedShapes(model);
+    if (!shapes || shapes.getCount() < 3) return { done: 0 };
+    const [at, len, key] = axis === 'x' ? ['X', 'Width', 'X'] : ['Y', 'Height', 'Y'];
+    const items = [];
+    for (let i = 0; i < shapes.getCount(); i++) {
+      const shape = plain(shapes.getByIndex(i));
+      // « BoundRect » donne la place réelle dans la page, quel que soit le paragraphe d'ancrage.
+      const box = shape.getPropertyValue('BoundRect');
+      items.push({ shape, start: box[at], size: box[len] });
+    }
+    items.sort((a, b) => a.start - b.start);
+    const last = items[items.length - 1];
+    const free = last.start + last.size - items[0].start - items.reduce((sum, item) => sum + item.size, 0);
+    const gap = free / (items.length - 1);
+    const steps = [];
+    let next = items[0].start;
+    for (const item of items) {
+      const delta = Math.round(next - item.start);
+      next += item.size + gap;
+      if (!delta) continue;
+      const before = item.shape.getPosition();
+      const after = new css.awt.Point({ X: before.X, Y: before.Y });
+      after[key] += delta;
+      item.shape.setPosition(after);
+      steps.push({ shape: item.shape, before, after });
+    }
+    if (steps.length) {
+      const replay = (which) => { for (const step of steps) { try { step.shape.setPosition(step[which]); } catch (e) { console.warn(e); } } };
+      try {
+        model.getUndoManager().addUndoAction(zetajs.unoObject([css.document.XUndoAction], {
+          getTitle() { return 'Répartir les formes'; },
+          undo() { replay('before'); },
+          redo() { replay('after'); },
+        }));
+      } catch (e) { console.warn('Historique indisponible pour la répartition :', e); }
+      model.setModified(true);
+    }
+    return { done: items.length, moved: steps.length };
+  },
+  /** Recherche (et remplacement) dans un texte ou une feuille de calcul. */
+  find({ text, replace, all }) {
+    const controller = xModel.getCurrentController();
+    const calc = kind() === 'calc';
+    const where = calc ? controller.getActiveSheet() : xModel;
+    if (all) {
+      const descriptor = where.createReplaceDescriptor();
+      descriptor.setSearchString(text);
+      descriptor.setReplaceString(replace);
+      return { replaced: where.replaceAll(descriptor) };
+    }
+    const descriptor = where.createSearchDescriptor();
+    descriptor.setSearchString(text);
+    const same = (value) => String(value).toLowerCase() === text.toLowerCase();
+    let replaced = 0, start = null;
+    if (calc) {
+      if (lastFound && replace !== undefined) {
+        const escaped = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const formula = lastFound.getFormula();
+        const changed = formula.replace(new RegExp(escaped, 'gi'), () => replace);
+        if (changed !== formula) { lastFound.setFormula(changed); replaced = 1; }
+      }
+      start = lastFound;
+    } else {
+      const cursor = controller.getViewCursor();
+      if (replace !== undefined && same(cursor.getString())) {
+        cursor.getText().createTextCursorByRange(cursor).setString(replace);
+        replaced = 1;
+      }
+      start = cursor.getEnd();
+    }
+    const next = (found) => { try { return found && plain(found); } catch { return null; } };
+    let found = start ? next(where.findNext(start, descriptor)) : null, wrapped = false;
+    if (!found) { found = next(where.findFirst(descriptor)); wrapped = !!start; }
+    lastFound = calc ? found : null;
+    if (found) controller.select(found);
+    return { found: !!found, wrapped, replaced };
+  },
+  /** Diapositive ou page affichée : change de page (step) et indique où l'on est. */
+  slide({ step = 0 }) {
+    const controller = xModel.getCurrentController();
+    const pages = xModel.getDrawPages();
+    const count = pages.getCount();
+    let index = 0;
+    try { index = controller.getCurrentPage().getPropertyValue('Number') - 1; } catch (e) { console.warn(e); }
+    const target = Math.max(0, Math.min(count - 1, index + step));
+    if (target !== index) controller.setCurrentPage(pages.getByIndex(target));
+    return { index: target, count };
+  },
+  /** Quelles commandes LibreOffice propose-t-il ici ? (pour les essais) */
+  probe({ commands }) {
+    const controller = (drawModel || xModel).getCurrentController();
+    const result = {};
+    for (const command of commands) {
+      const url = zHT.transformUrl(command);
+      const dispatcher = zHT.queryDispatch(controller, url);
+      if (!dispatcher) { result[command] = null; continue; }
+      let seen = 'muet';
+      const listener = zetajs.unoObject([css.frame.XStatusListener], {
+        disposing() {},
+        statusChanged(state) { let v = 'objet'; try { v = zetajs.fromAny(state.State); } catch { /* type inconnu de zetajs */ } if (v && typeof v === 'object') v = 'objet'; seen = (state.IsEnabled ? 'oui' : 'non') + (v === undefined || v === null ? '' : ':' + v); },
+      });
+      dispatcher.addStatusListener(listener, url);
+      try { dispatcher.removeStatusListener(listener, url); } catch { /* sans importance */ }
+      result[command] = seen;
+    }
+    return result;
+  },
   /** Formes de la page et historique d'annulation (pour les tests). */
-  shapeCount() { let titles = []; try { titles = Array.from(xModel.getUndoManager().getAllUndoActionTitles()); } catch (e) { titles = [String(e)]; } return { n: xModel.getDrawPage().getCount(), titles }; },
+  shapeCount() {
+    let titles = [];
+    try { titles = Array.from(xModel.getUndoManager().getAllUndoActionTitles()); } catch (e) { titles = [String(e)]; }
+    const page = xModel.getDrawPage(), n = page.getCount(), last = {};
+    if (n) {
+      const shape = page.getByIndex(n - 1);
+      for (const name of ['LineStyle', 'LineDashName', 'LineStartName', 'LineEndName', 'LineEndWidth', 'LineWidth', 'LineColor']) { try { last[name] = String(plain(shape.getPropertyValue(name))); } catch { /* absente */ } }
+      try { const at = shape.getPosition(), size = shape.getSize(); last.box = [at.X, at.Y, size.Width, size.Height]; } catch { /* cadre de texte */ }
+    }
+    const all = [];
+    for (let i = 0; i < n; i++) {
+      const shape = page.getByIndex(i), item = {};
+      try { const at = shape.getPosition(); item.at = [at.X, at.Y]; } catch { /* cadre */ }
+      try { const r = shape.getPropertyValue('BoundRect'); item.bound = [r.X, r.Y, r.Width, r.Height]; } catch (e) { item.bound = String(e).slice(0, 60); }
+      all.push(item);
+    }
+    return { n, titles, last, all };
+  },
   /** Mode sélection (on : les clics choisissent des formes) ou mode écriture (off). */
   mode({ select }) {
     const controller = (drawModel || xModel).getCurrentController();
@@ -390,8 +594,8 @@ const handlers = {
     try { undo = model.getUndoManager(); undo.enterUndoContext('Style de la forme'); } catch { undo = null; }
     try { nativeStyle(model.getCurrentController(), props); }
     finally { try { undo?.leaveUndoContext(); } catch (e) { console.warn(e); } }
-    // Reste ce que les commandes ne savent pas faire simplement : tirets et pointes de flèche.
-    props = Object.fromEntries(Object.entries(props).filter(([name, value]) => !NATIVE_STYLE.has(name) && !(name === 'LineStyle' && value !== 'DASH')));
+    // Reste ce que les commandes ne savent pas faire simplement : les pointes de flèche.
+    props = Object.fromEntries(Object.entries(props).filter(([name]) => !NATIVE_STYLE.has(name)));
     if (!Object.keys(props).length) return { done: shapes.getCount() };
     const ENUMS = { FillStyle: css.drawing.FillStyle, LineStyle: css.drawing.LineStyle };
     // LibreOffice n'inscrit pas ces changements dans son historique : on note de quoi les annuler.
@@ -405,7 +609,6 @@ const handlers = {
       for (const [name, value] of Object.entries(props)) {
         try {
           const v = ENUMS[name] ? ENUMS[name][value]
-            : name === 'LineDash' ? new css.drawing.LineDash(dashes()[value])
             : Number.isInteger(value) ? new zetajs.Any(zetajs.type.long, value) : value;
           const before = shape.getPropertyValue(name);
           shape.setPropertyValue(name, v);
@@ -445,7 +648,7 @@ const handlers = {
           const value = zetajs.fromAny(state.State);
           latest[command] = value === true;
           // Police et taille : LibreOffice renvoie une structure (nom de la police, hauteur en points).
-          const shown = value && typeof value === 'object' ? (value.Name ?? value.Height ?? null) : null;
+          const shown = value && typeof value === 'object' ? (command === 'StyleApply' ? value.StyleName : value.Name ?? value.Height) ?? null : null;
           thrPort.postMessage({ event: 'state', command, enabled: !!state.IsEnabled, on: value === true,
             value: typeof shown === 'number' ? Math.round(shown * 10) / 10 : shown });
         },

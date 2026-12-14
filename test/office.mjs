@@ -79,7 +79,7 @@ await page.waitForTimeout(2500);
 await page.mouse.click(700, 500);
 await page.keyboard.type('ZZZ', { delay: 30 });
 await page.waitForFunction(() => window.retoucheOffice.modified, null, { timeout: 15000 }).catch(() => {});
-for (let i = 0; i < 3; i++) await page.click('#tools button[title="Annuler"]');
+for (let i = 0; i < 3; i++) await page.click('#tools button[title^="Annuler"]');
 await page.waitForTimeout(1000);
 
 // Export PDF.
@@ -106,8 +106,8 @@ print(round(worst, 2))`;
 }
 
 // Barre d'outils : le gras suit l'état du texte, les outils de tableau ne s'activent que dans un tableau.
-if (await page.evaluate(() => document.querySelector('#tools button[title="Gras"]') !== null)) {
-  const tool = (title) => page.locator(`#tools button[title="${title}"]`);
+if (await page.evaluate(() => document.querySelector('#tools button[title^="Gras"]') !== null)) {
+  const tool = (title) => page.locator(`#tools button[title^="${title}"]`);
   // Clique dans le texte : si le clic tombe sur un dessin, on essaie ailleurs.
   for (const [x, y] of [[700, 500], [300, 272], [900, 300], [300, 700]]) {
     await page.mouse.click(x, y);
@@ -121,7 +121,7 @@ if (await page.evaluate(() => document.querySelector('#tools button[title="Gras"
   await page.waitForTimeout(500);
   const boldBefore = await tool('Gras').evaluate((b) => b.classList.contains('on'));
   await tool('Gras').click();
-  await page.waitForFunction((was) => document.querySelector('#tools button[title="Gras"]').classList.contains('on') !== was, boldBefore, { timeout: 5000 }).catch(() => {});
+  await page.waitForFunction((was) => document.querySelector('#tools button[title^="Gras"]').classList.contains('on') !== was, boldBefore, { timeout: 5000 }).catch(() => {});
   check(await tool('Gras').evaluate((b) => b.classList.contains('on')) !== boldBefore, 'le bouton Gras reflète la mise en forme');
   // Annule le gras, puis le mot tapé.
   for (let i = 0; i < 2; i++) { if (await tool('Annuler').isEnabled()) await tool('Annuler').click(); await page.waitForTimeout(300); }
@@ -141,18 +141,24 @@ if (await page.evaluate(() => document.querySelector('#tools button[title="Gras"
 // Saisie de texte puis enregistrement.
 const marker = 'RETOUCHE';
 await page.mouse.click(700, 500);
+await page.waitForTimeout(600);   // sans cette pause, la touche qui suit le clic se perd parfois
 await page.keyboard.press('Control+Home');
+await page.waitForTimeout(300);
+await page.keyboard.press('Control+Home');
+await page.waitForTimeout(300);
 await page.keyboard.type(marker, { delay: 30 });
 await page.waitForFunction(() => window.retoucheOffice.modified, null, { timeout: 15000 }).catch(() => {});
 check(await page.evaluate(() => window.retoucheOffice.modified), 'la saisie au clavier marque le document comme modifié');
 // Police, taille, surlignage et fond depuis la barre épurée.
-const styled = await page.evaluate(() => document.querySelector('#tools select.font') !== null);
+const styled = await page.evaluate(() => document.querySelector('#tools button.pick.font') !== null);
 if (styled) {
   await page.keyboard.press('Shift+Home');
   await page.waitForTimeout(1200);
-  await page.selectOption('#tools select.font', 'Liberation Serif');
-  await page.waitForTimeout(1200);
-  await page.selectOption('#tools select.size', '20');
+  // Les trois listes s'enchaînent sans attendre : aucune commande ne doit se perdre.
+  const pick = async (kind, label) => { await page.click('#tools button.pick.' + kind); await page.click(`#popover .list button:text-is("${label}")`); };
+  await pick('style', 'Titre 3');
+  await pick('font', 'Liberation Serif');
+  await pick('size', '20');
   await page.waitForTimeout(1200);
   await page.click('#tools button[title="Surlignage"]');
   await page.click('#popover .colors button:nth-child(1)');
@@ -163,7 +169,8 @@ if (styled) {
   await page.click('#tools button[title="Alignement"]');
   await page.click('#popover button[title="Centrer"]');
   await page.waitForTimeout(800);
-  check(await page.inputValue('#tools select.font') === 'Liberation Serif' && await page.inputValue('#tools select.size') === '20', 'les listes Police et Taille reflètent le texte sélectionné (' + await page.inputValue('#tools select.font') + ', ' + await page.inputValue('#tools select.size') + ')');
+  const shown = await page.locator('#tools button.pick').allTextContents();
+  check(shown.join('|') === 'Titre 3|Liberation Serif|20', 'les listes Style, Police et Taille reflètent le texte sélectionné (' + shown.join(', ') + ')');
   await page.screenshot({ path: path.join(out, 'barre.png') });
 }
 // Pointeur : trait vertical sur le texte, flèche sur la barre de défilement.
@@ -204,7 +211,7 @@ if (styled) {
   await page.click('#tools button[title^="Trait"]');
   await page.click('#popover button[title="Très épais (4 pt)"]');
   await page.waitForTimeout(1000);
-  await page.click('#tools button[title="Annuler"]');
+  await page.click('#tools button[title^="Annuler"]');
   await page.waitForTimeout(1000);
   // Seconde forme, la première étant encore sélectionnée : l'aperçu du tracé a déjà la bonne couleur.
   const shapes = async () => (await page.evaluate(() => window.retoucheOffice.call('shapeCount'))).n;
@@ -261,12 +268,17 @@ await download.saveAs(saved);
 execFileSync('soffice', ['--headless', '--convert-to', 'pdf', '--outdir', out, saved], { stdio: 'ignore' });
 const text = execFileSync('pdftotext', [saved.replace(/\.\w+$/, '.pdf'), '-']).toString();
 if (styled) check(/draw:stroke="dash"[^>]*draw:fill-color="#c9211e"/.test(execFileSync('unzip', ['-p', saved, 'content.xml']).toString()), 'fichier enregistré : losange rouge au contour en tirets');
-if (styled) check(!/svg:stroke-width="0\.0555in"/.test(execFileSync('unzip', ['-p', saved, 'content.xml']).toString()), 'Annuler a défait le dernier changement de style (épaisseur)');
+if (styled) {
+  // Le losange a reçu « très épais », puis Annuler : son style ne doit pas porter cette épaisseur (les formes suivantes, si).
+  const reds = execFileSync('unzip', ['-p', saved, 'content.xml']).toString().match(/<style:graphic-properties[^>]*draw:stroke="dash"[^>]*draw:fill-color="#c9211e"[^>]*>/g) || [];
+  check(reds.some((style) => !/svg:stroke-width="0\.0555in"/.test(style)) && reds.some((style) => /svg:stroke-width="0\.0555in"/.test(style)), 'Annuler a défait l\'épaisseur du losange ; les formes suivantes ont bien 4 pt');
+}
 if (styled) {
   const xml = execFileSync('unzip', ['-p', saved, 'content.xml']).toString();
   const autos = [...xml.matchAll(/<style:style [^>]*>.*?<\/style:style>/gs)].map((m) => m[0]);
   check(autos.some((a) => /font-name="Liberation Serif/.test(a) && /fo:font-size="20pt"/.test(a) && /fo:background-color="#ffff00"/.test(a)), 'fichier enregistré : police, taille et surlignage appliqués');
   check(autos.some((a) => /style:family="paragraph"/.test(a) && /fo:background-color="#a5d8ff"/.test(a) && /fo:text-align="center"/.test(a)), 'fichier enregistré : fond du paragraphe et centrage appliqués');
+  check(/style:parent-style-name="Heading_20_3"/.test(xml), 'fichier enregistré : style de paragraphe « Titre 3 » appliqué');
 }
 check(text.includes(marker), 'LibreOffice de bureau relit le fichier enregistré avec le texte saisi');
 check(!text.includes('ZZZ'), 'le bouton Annuler a bien retiré la saisie précédente');
