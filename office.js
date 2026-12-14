@@ -69,15 +69,25 @@ let lastError = '';
 window.addEventListener('error', (ev) => { lastError = ev.message || String(ev.error || ''); });
 window.addEventListener('unhandledrejection', (ev) => { lastError = String(ev.reason?.message || ev.reason || ''); });
 let watchdog;
+let lastProgress = 0;   // dernier moment où le téléchargement de LibreOffice a avancé
+let loadStep = '';   // dernière étape connue du démarrage de LibreOffice
 function watch(phase, seconds) {
   clearTimeout(watchdog);
   if (!phase) return;
   watchdog = setTimeout(() => {
     if (document.body.classList.contains('ready')) return;
+    // Connexion lente : tant que le téléchargement avance, on patiente au lieu d'annoncer un blocage.
+    if (phase === 'load' && Date.now() - lastProgress < 30000) return watch(phase, 30);
     $('splash-text').textContent = phase === 'load'
       ? 'Le chargement de LibreOffice est anormalement long. Vérifiez la connexion, puis rechargez la page.'
       : "L'ouverture est anormalement longue. LibreOffice attend peut-être une réponse : affichez-le pour voir, ou rechargez la page.";
-    $('splash-detail').textContent = lastError ? 'Dernière erreur : ' + lastError : '';
+    // Ce détail permet de savoir où le démarrage s'est arrêté : à recopier si le problème persiste.
+    $('splash-detail').textContent = [
+      loadStep && 'Étape atteinte : ' + loadStep,
+      lastError && 'dernière erreur : ' + lastError,
+      navigator.onLine === false && 'cet appareil semble hors connexion',
+      'version ' + (window.RETOUCHE_VERSION || '?'),
+    ].filter(Boolean).join(' · ');
     $('splash-actions').hidden = false;
     $('btn-continue').hidden = $('btn-connect').hidden = $('btn-home').hidden = true;
     $('btn-retry').hidden = false;
@@ -555,10 +565,12 @@ async function start() {
     let step = 'démarrage';
     const progress = () => {
       if (helper || document.body.classList.contains('ready') || !$('splash-actions').hidden) return clearInterval(ticker);
+      loadStep = step + ' (' + Math.round((Date.now() - began) / 1000) + ' s)';
       $('splash-detail').textContent = step + ' · ' + Math.round((Date.now() - began) / 1000) + ' s';
     };
     const ticker = setInterval(progress, 1000);
     zHM.Module.setStatus = (text) => {
+      lastProgress = Date.now();
       const m = /\((\d+)\/(\d+)\)/.exec(text || '');
       step = m ? 'téléchargement ' + Math.round(100 * m[1] / m[2]) + ' % (' + Math.round(m[2] / 1048576) + ' Mo)'
         : text ? 'préparation' : 'lancement de LibreOffice';

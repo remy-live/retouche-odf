@@ -131,7 +131,7 @@ await page.evaluate(token);
 await page.reload();
 
 const names = () => page.locator('#drive-list .label').allTextContents();
-const waitList = async () => { await page.waitForFunction(() => document.getElementById('drive-status').textContent !== 'Chargement…'); return names(); };
+const waitList = async () => { await page.waitForTimeout(150); await page.waitForFunction(() => document.getElementById('drive-status').textContent !== 'Chargement…' && !document.getElementById('drive-list').classList.contains('loading')); return names(); };
 
 // Un dossier de l'ordinateur simulé (stockage privé du navigateur) à la place du sélecteur de dossiers.
 await page.evaluate(async (bytes) => {
@@ -336,6 +336,16 @@ check(true, 'la recherche couvre aussi les dossiers de l\'ordinateur');
 await page.fill('#drive-search', '');
 await page.screenshot({ path: path.join(out, 'accueil-nouveau.png'), fullPage: true });
 
+// 10 quater. Arrivée depuis Google Drive (« Ouvrir avec ») : le paramètre state désigne le document.
+await page.goto(site + '?state=' + encodeURIComponent(JSON.stringify({ ids: ['d3'], action: 'open', userId: '1' })));
+await page.waitForURL('**/office.html?drive=d3');
+await page.waitForFunction(() => window.retoucheOffice?.ready, null, { timeout: 120000 });
+check((await page.textContent('#doc-name')) === 'schema.odg', '« Ouvrir avec » depuis Drive : le document désigné s\'ouvre (schema.odg)');
+// Manifeste de l'application installable : lisible, avec icônes et prise en charge des fichiers ODF.
+const manifest = await page.evaluate(async () => (await fetch(document.querySelector('link[rel="manifest"]').href)).json());
+const iconsOk = await page.evaluate(async (list) => (await Promise.all(list.map((i) => fetch(i.src).then((r) => r.ok)))).every(Boolean), manifest.icons);
+check(manifest.display === 'standalone' && iconsOk && Object.values(manifest.file_handlers[0].accept).flat().includes('.odt'), 'manifeste d\'application : icônes présentes, fichiers ODF déclarés');
+
 // 10 ter. Export PDF de tout un dossier Drive : un PDF par document, déposé dans le dossier.
 await page.goto(site);
 await page.click('#places [data-view="root"]');
@@ -352,6 +362,23 @@ check(result.done.length === docsInFolder.length && result.failed.length === 0 &
 check(made.length === docsInFolder.length && made.every((l) => files.get(l.id).parents[0] === 'f1' && files.get(l.id).content.subarray(0, 4).toString() === '%PDF'), 'les PDF sont déposés dans le dossier Drive, à côté des documents');
 check((await page.textContent('#splash-title')).startsWith('Export terminé'), 'le bilan de l\'export est affiché (' + (await page.textContent('#splash-text')).slice(0, 80) + '…)');
 await page.screenshot({ path: path.join(out, 'export-dossier.png') });
+
+// 10 ter (suite). Même export pour un dossier de l'ordinateur : le PDF est écrit à côté du document.
+await page.goto(site);
+await page.click('#places button:has(span:text-is("Cours"))');
+await page.click('#drive-list button:has-text("Géométrie")');
+await page.waitForSelector('#btn-batch:not([hidden])');
+await page.click('#btn-batch');
+await page.waitForURL('**/office.html?lot=1');
+await page.waitForFunction(() => window.retoucheBatch, null, { timeout: 240000 });
+const localPdf = await page.evaluate(async () => {
+  const dir = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('Cours')).getDirectoryHandle('Géométrie');
+  const names = [];
+  for await (const name of dir.keys()) names.push(name);
+  const head = names.includes('local.pdf') ? new TextDecoder().decode((await (await (await dir.getFileHandle('local.pdf')).getFile()).arrayBuffer()).slice(0, 4)) : '';
+  return { names, head, result: window.retoucheBatch };
+});
+check(localPdf.head === '%PDF' && localPdf.result.done.join() === 'local.pdf' && localPdf.result.zipped.length === 0, 'export d\'un dossier de l\'ordinateur : local.pdf écrit à côté du document (' + localPdf.names.join(', ') + ')');
 
 // 10 bis. Versions précédentes : on rouvre la version d'origine de cours.odt, puis on l'enregistre.
 await page.goto(site + 'office.html?drive=d2');

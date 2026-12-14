@@ -327,6 +327,8 @@ $('btn-drive').addEventListener('click', () => {
   drive.connectByRedirect();
 });
 
+$('btn-drive-install').addEventListener('click', () => drive.installInDrive());
+
 const officeUrl = (id) => 'office.html?drive=' + encodeURIComponent(id);
 
 async function openFromDrive(file) {
@@ -488,12 +490,45 @@ async function startHome() {
       return go({ kind: 'drive', view: 'root', path: [] });
     }
   } catch (e) { fail(e); }
+  // Arrivée depuis Google Drive (clic droit › Ouvrir avec, ou Nouveau › Retouche ODF) : Drive décrit sa demande dans « state ».
+  const asked = new URLSearchParams(location.search).get('state');
+  if (asked) {
+    history.replaceState(null, '', location.pathname);
+    try {
+      const request = JSON.parse(asked);
+      if (request.action === 'open' && request.ids?.[0]) { go({ kind: 'home' }); return openFromDrive({ id: request.ids[0], name: 'le document' }); }
+      if (request.action === 'create') return go({ kind: 'drive', view: 'root', path: request.folderId ? [{ id: request.folderId, name: 'Dossier choisi' }] : [] });
+    } catch (e) { console.warn('Demande de Google Drive illisible :', e); }
+  }
   let last = null;
   try { last = JSON.parse(localStorage.getItem('lastPlace')); } catch { /* aucun */ }
   const valid = last && (last.kind === 'home'
     || (last.kind === 'drive' && DRIVE_VIEWS[last.view] && drive.isConnected())
     || (last.kind === 'local' && folders.some((f) => f.key === last.key)));
   go(valid ? last : { kind: 'home' });
+}
+
+// --- Application installée : bouton d'installation, et fichiers ouverts depuis l'ordinateur (double-clic) ---
+
+let installPrompt = null;
+window.addEventListener('beforeinstallprompt', (ev) => {
+  ev.preventDefault();
+  installPrompt = ev;
+  $('btn-install').hidden = false;
+});
+window.addEventListener('appinstalled', () => { $('btn-install').hidden = true; toast('Retouche ODF est installée : vous la retrouverez parmi vos applications.'); });
+$('btn-install').addEventListener('click', async () => {
+  if (!installPrompt) return;
+  installPrompt.prompt();
+  await installPrompt.userChoice.catch(() => {});
+  installPrompt = null;
+  $('btn-install').hidden = true;
+});
+if ('launchQueue' in window) {
+  window.launchQueue.setConsumer((launch) => {
+    const handle = launch.files?.[0];
+    if (handle) openLocalHandle(handle);
+  });
 }
 
 // ---------- Éditeur ----------

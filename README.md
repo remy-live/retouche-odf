@@ -15,10 +15,15 @@ Deux façons d'ouvrir un document :
   lignes, colonnes, fusion —, formes simples, saut de page, zoom) ;
   l'interrupteur « Interface complète » fait apparaître les menus et barres
   d'outils de LibreOffice. Export PDF intégré.
+  La barre s'adapte au document : **texte** (styles de paragraphe, police,
+  taille, rechercher et remplacer avec Ctrl+F, formules mathématiques, pinceau
+  de mise en forme), **formes** (dupliquer avec Ctrl+D, aligner, répartir,
+  grille), **classeur** (alignement des cellules, formats de nombre, lignes et
+  colonnes, tri, somme), **présentation et dessin** (pages, formes).
   **Dessins** : un clic sur un dessin fait apparaître « Modifier le dessin »,
   qui l'ouvre dans Draw sur une page à sa taille ; « Terminer le dessin » le
   remet à sa place dans le document, « Abandonner » ne change rien. Le dessin
-  voyage entre Writer et Draw sans passer par le presse-papiers du navigateur. Prévu pour un ordinateur ; environ 50 Mo sont
+  voyage entre Writer et Draw sans passer par le presse-papiers du navigateur. Prévu pour un ordinateur ; environ 100 Mo sont
   téléchargés à la première ouverture, puis gardés en cache.
   Les menus de l'interface complète sont en français.
 - **Accueil** — bouton « Nouveau » (texte, dessin, classeur, présentation, ou
@@ -36,8 +41,12 @@ Deux façons d'ouvrir un document :
   vérifie que le fichier n'a pas été modifié ailleurs depuis l'ouverture et
   propose alors d'enregistrer une copie. Le menu à côté d'« Enregistrer »
   permet d'enregistrer une copie, d'exporter le PDF dans le dossier du
-  document et de copier le lien direct. Si la session Google a expiré, la
-  reconnexion se fait dans un nouvel onglet sans perdre le travail.
+  document, de rouvrir une **version précédente** (historique de Drive) et de
+  copier le lien direct. Si la session Google a expiré, la reconnexion se fait
+  dans un nouvel onglet sans perdre le travail.
+- **Export d'un dossier en PDF** — dans un dossier (Drive ou ordinateur), le
+  bouton « Exporter le dossier en PDF » crée un PDF de chaque document, à côté
+  de lui ; LibreOffice n'est chargé qu'une fois pour tout le dossier.
 - **Polices** — les polices libres manquantes sont téléchargées
   automatiquement. Pour les autres, créez dans votre Drive un dossier
   **« Polices Retouche ODF »** (n'importe où) et déposez-y vos fichiers
@@ -105,6 +114,28 @@ L'identifiant n'est pas un secret. La page demande l'accès complet à Drive
 (nécessaire pour ouvrir des fichiers qu'elle n'a pas créés) ; le jeton de
 connexion est gardé dans le navigateur et expire au bout d'une heure.
 
+## Installer comme application, « Ouvrir avec »
+
+**Sur l'ordinateur.** Dans Chrome ou Edge, le bouton « Installer l'application » (en bas de la colonne de gauche de
+l'accueil, ou l'icône d'installation de la barre d'adresse) ajoute Retouche ODF aux applications : fenêtre à part,
+icône dans le menu, et les fichiers `.odt`, `.odg`, `.ods`, `.odp` peuvent s'ouvrir avec elle (clic droit › Ouvrir
+avec ; le navigateur demande une confirmation la première fois).
+
+**Dans Google Drive** (clic droit sur un document › Ouvrir avec › Retouche ODF). À faire une fois :
+
+1. Dans la [console Google Cloud](https://console.cloud.google.com/), projet de l'identifiant client :
+   *API et services › API Google Drive › Intégration de l'interface utilisateur de Drive*.
+2. Y indiquer le nom et les icônes de l'application, puis :
+   - **URL d'ouverture** : l'adresse du site (`https://…/retouche-odf/`) ;
+   - **Types MIME par défaut** : `application/vnd.oasis.opendocument.text`,
+     `application/vnd.oasis.opendocument.graphics`, `application/vnd.oasis.opendocument.spreadsheet`,
+     `application/vnd.oasis.opendocument.presentation` ;
+   - **Extensions par défaut** : `odt`, `ott`, `odg`, `otg`, `ods`, `odp`, `otp`.
+3. Dans *Écran de consentement OAuth › Champs d'application*, ajouter `…/auth/drive.install`.
+4. Sur le site : *Réglages avancés › Ajouter à « Ouvrir avec » de Drive*, et accepter la demande de Google.
+
+Drive appelle alors le site avec un paramètre `state` qui désigne le document ; l'accueil l'ouvre directement.
+
 ## Tests
 
 Nécessitent Playwright, LibreOffice et poppler (`pdftotext`, `pdftoppm`).
@@ -115,9 +146,13 @@ Nécessitent Playwright, LibreOffice et poppler (`pdftotext`, `pdftoppm`).
 - `node test/drive.mjs` — parcours Google Drive complet sur un faux Drive en
   mémoire (aucun compte requis) : navigateur de fichiers, lien direct, polices
   du dossier Drive, enregistrement, protection contre l'écrasement, copie, PDF,
-  copie de secours, session expirée.
+  copie de secours, session expirée, versions précédentes, export d'un dossier
+  en PDF, arrivée par « Ouvrir avec ».
 - `node test/draw.mjs` — dessins : ouverture dans Draw, abandon, aller-retour sans
   modification (page identique), modification reportée dans le document.
+- `node test/probe.mjs document test/cas/scenario.js` — scénarios de l'éditeur complet :
+  `texte.js` (recherche, formule, pinceau) et `formes.js` (tirets, duplication, alignement,
+  répartition) sur `test/fixtures/cours.odt`, `tableur.js` sur `notes.ods`, `diapo.js` sur `diapo.odp`.
 - `node test/office.mjs [document] [--font police.ttf] [--ref reference.pdf]` —
   éditeur complet : ouverture, export PDF, saisie, enregistrement ; avec
   `--ref`, compare l'export à un PDF de référence page par page.

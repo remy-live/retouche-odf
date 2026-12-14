@@ -4,8 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#1a6b4f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
 <title>Retouche ODF</title>
-<link rel="stylesheet" href="style.css?v=1797256916">
+<link rel="stylesheet" href="style.css?v=1797259084">
 </head>
 <body>
 
@@ -18,11 +22,14 @@
     <div class="side-foot">
       <p id="drive-state" class="muted"></p>
       <button id="btn-drive">Connecter Google Drive</button>
+      <button id="btn-install" hidden title="Ajoute Retouche ODF aux applications de cet ordinateur : fenêtre à part, et ouverture des fichiers .odt, .odg, .ods, .odp par double-clic">Installer l'application</button>
       <details id="settings">
         <summary>Réglages avancés</summary>
         <p>Le site utilise son propre identifiant Google. Une copie du site hébergée à une autre adresse doit indiquer le sien ici (voir <code>README.md</code>).</p>
         <label for="client-id">Identifiant client OAuth (facultatif)</label>
         <input id="client-id" type="text" placeholder="identifiant du site par défaut" autocomplete="off" spellcheck="false">
+        <p>Pour ouvrir un document depuis Google Drive par clic droit › « Ouvrir avec », ajoutez Retouche ODF à votre Drive (réglage préalable de la console Google : voir <code>README.md</code>).</p>
+        <button id="btn-drive-install">Ajouter à « Ouvrir avec » de Drive</button>
       </details>
     </div>
   </nav>
@@ -109,7 +116,7 @@
 <script>
 // Version du site. Le navigateur garde les pages en mémoire une dizaine de minutes : si une version
 // plus récente est en ligne, on rafraîchit les fichiers puis la page, une seule fois.
-window.RETOUCHE_VERSION = '1797256916';
+window.RETOUCHE_VERSION = '1797259084';
 fetch('version.txt', { cache: 'no-store' }).then((r) => (r.ok ? r.text() : '')).then((text) => {
   const latest = text.trim();
   if (!/^\d+$/.test(latest) || latest === window.RETOUCHE_VERSION || sessionStorage.getItem('fresh') === latest) return;
@@ -128,6 +135,6 @@ if (window.crossOriginIsolated === false && navigator.serviceWorker && navigator
 }
 </script>
 <script src="vendor/jszip.min.js"></script>
-<script type="module" src="app.js?v=1797256916"></script>
+<script type="module" src="app.js?v=1797259084"></script>
 </body>
 </html>

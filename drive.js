@@ -26,14 +26,17 @@ export const isConnected = () => !!stored();
 const DEFAULT_CLIENT_ID = '621477534030-09tlg65pobie8c5hokq33hpasi7cvnf9.apps.googleusercontent.com';
 export const clientId = () => (localStorage.getItem('googleClientId') || '').trim() || DEFAULT_CLIENT_ID;
 
-function authUrl(mode) {
+// Autorisation supplémentaire : inscrit l'application dans le menu « Ouvrir avec » du Drive de la personne.
+const INSTALL_SCOPE = 'https://www.googleapis.com/auth/drive.install';
+
+function authUrl(mode, install = false) {
   const state = mode + ':' + crypto.randomUUID();
   localStorage.setItem(STATE_KEY, state);
   const params = new URLSearchParams({
     client_id: clientId(),
     redirect_uri: new URL('./', location.href).href.split(/[?#]/)[0],
     response_type: 'token',
-    scope: SCOPE,
+    scope: install ? SCOPE + ' ' + INSTALL_SCOPE : SCOPE,
     state,
     include_granted_scopes: 'true',
   });
@@ -44,6 +47,12 @@ function authUrl(mode) {
 export function connectByRedirect(returnTo = '') {
   if (returnTo) localStorage.setItem('driveReturnTo', returnTo); else localStorage.removeItem('driveReturnTo');
   location.href = authUrl('page');
+}
+
+/** Connexion qui ajoute aussi l'application au menu « Ouvrir avec » de Google Drive. */
+export function installInDrive() {
+  localStorage.removeItem('driveReturnTo');
+  location.href = authUrl('page', true);
 }
 
 /** Adresse à rouvrir après la connexion (lien direct vers un document), le cas échéant. */

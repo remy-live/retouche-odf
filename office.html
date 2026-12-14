@@ -4,12 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#1a6b4f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
 <title>Retouche ODF – Éditeur complet</title>
 <!-- Rend la page « isolée » (nécessaire à LibreOffice WebAssembly) même si l'hébergeur n'envoie pas les en-têtes COOP/COEP. -->
 <script>
 // Version du site. Le navigateur garde les pages en mémoire une dizaine de minutes : si une version
 // plus récente est en ligne, on rafraîchit les fichiers puis la page, une seule fois.
-window.RETOUCHE_VERSION = '1797256916';
+window.RETOUCHE_VERSION = '1797259084';
 fetch('version.txt', { cache: 'no-store' }).then((r) => (r.ok ? r.text() : '')).then((text) => {
   const latest = text.trim();
   if (!/^\d+$/.test(latest) || latest === window.RETOUCHE_VERSION || sessionStorage.getItem('fresh') === latest) return;
@@ -27,8 +31,8 @@ if (window.crossOriginIsolated === false && navigator.serviceWorker && navigator
   location.reload();
 }
 </script>
-<link rel="stylesheet" href="style.css?v=1797256916">
-<link rel="stylesheet" href="office.css?v=1797256916">
+<link rel="stylesheet" href="style.css?v=1797259084">
+<link rel="stylesheet" href="office.css?v=1797259084">
 </head>
 <body class="office">
 
@@ -116,6 +120,6 @@ if (window.crossOriginIsolated === false && navigator.serviceWorker && navigator
 <div id="toast" role="status" hidden></div>
 
 <script src="vendor/jszip.min.js"></script>
-<script type="module" src="office.js?v=1797256916"></script>
+<script type="module" src="office.js?v=1797259084"></script>
 </body>
 </html>
