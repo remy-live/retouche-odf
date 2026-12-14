@@ -359,7 +359,103 @@ function remember() {
   if (entry) store.addHistory(entry).catch(() => {});
 }
 
+// ---------- Export PDF de tout un dossier ----------
+
+let batch = null;   // { name, target, items } préparé par l'accueil
+
+async function prepareBatch() {
+  batch = await store.get('batch');
+  if (!batch?.items?.length) {
+    batch = null;
+    splash('Aucun dossier à exporter', "Revenez à l'accueil, ouvrez un dossier et choisissez « Exporter le dossier en PDF ».", 'home');
+    return;
+  }
+  document.body.classList.add('batch');
+  $('doc-name').textContent = 'Export PDF · ' + batch.name;
+  document.title = 'Export PDF – Retouche ODF';
+  const count = batch.items.length;
+  // 1. Lecture de tous les documents.
+  for (const [rank, item] of batch.items.entries()) {
+    splash('Lecture des documents…', (rank + 1) + ' / ' + count + ' : ' + item.name);
+    try { item.data = item.source === 'drive' ? await drive.download(item.id) : await (await item.handle.getFile()).arrayBuffer(); }
+    catch (e) {
+      if (e.expired) { splash('Connexion à Google Drive', 'Votre session Google a expiré : reconnectez-vous, puis relancez l\'export depuis le dossier.', 'connect'); return; }
+      item.error = e.message || String(e);
+    }
+  }
+  // 2. Polices de l'ensemble : Drive, ordinateur (si déjà autorisé), polices libres.
+  splash('Analyse des polices…');
+  if (drive.isConnected()) { try { await fonts.syncFromDrive(drive); } catch (e) { console.warn('Polices de Drive indisponibles :', e); } }
+  const families = new Map();
+  for (const item of batch.items) {
+    if (!item.data) continue;
+    try { for (const font of await fonts.documentFonts(item.data)) families.set(font.family.trim().toLowerCase(), font); } catch { /* document illisible : signalé à l'export */ }
+  }
+  const missing = async () => fonts.status([...families.values()], await fonts.listImported()).filter((row) => row.state === 'missing').map((row) => row.family);
+  let wanted = await missing();
+  if (wanted.length && await fonts.computerFontsAllowed()) {
+    splash('Recherche des polices sur cet ordinateur…');
+    try { await takeComputerFonts(wanted); } catch (e) { console.warn("Polices de l'ordinateur indisponibles :", e); }
+    wanted = await missing();
+  }
+  for (const family of wanted) {
+    splash('Téléchargement de la police « ' + family + ' »…', 'Les polices libres sont téléchargées automatiquement.');
+    try { await fonts.fetchFromFontsource(family); } catch (e) { console.warn(e); }
+  }
+  batch.missing = await missing();
+  start();
+}
+
+async function runBatch(zHM) {
+  helper = zHM;
+  watch(null);
+  const zip = new JSZip();
+  const done = [], failed = [], zipped = [];
+  const count = batch.items.length;
+  window.FS.mkdirTree('/tmp/lot');
+  for (const [rank, item] of batch.items.entries()) {
+    splash('Export en PDF…', (rank + 1) + ' / ' + count + ' : ' + item.name);
+    if (!item.data) { failed.push(item.name + ' (' + item.error + ')'); continue; }
+    const ext = (/\.(\w+)$/.exec(item.name)?.[1] || 'odt').toLowerCase();
+    const path = '/tmp/lot/document' + rank + '.' + ext, out = '/tmp/lot/document' + rank + '.pdf';
+    const name = item.name.replace(/\.\w+$/, '') + '.pdf';
+    try {
+      window.FS.writeFile(path, new Uint8Array(item.data));
+      item.data = null;   // mémoire rendue au fur et à mesure
+      await call('convert', { path, out });
+      const bytes = window.FS.readFile(out).slice();
+      const blob = new Blob([bytes], { type: 'application/pdf' });
+      // Le PDF va à côté du document ; si ce n'est pas possible, il rejoint une archive téléchargée à la fin.
+      try {
+        if (batch.target?.kind === 'drive') await drive.createOrReplace(name, batch.target.parent, blob);
+        else if (batch.target?.kind === 'local') {
+          const writable = await (await batch.target.dir.getFileHandle(name, { create: true })).createWritable();
+          await writable.write(blob);
+          await writable.close();
+        } else throw new Error('pas de dossier de destination');
+        done.push(name);
+      } catch (e) {
+        console.warn('Dépôt de « ' + name + ' » impossible :', e);
+        zip.file(name, bytes);
+        zipped.push(name);
+      }
+    } catch (e) { failed.push(item.name + ' (' + (e.message || e) + ')'); }
+    for (const file of [path, out]) { try { window.FS.unlink(file); } catch { /* déjà absent */ } }
+  }
+  if (zipped.length) downloadBlob(await zip.generateAsync({ type: 'blob' }), batch.name + ' (PDF).zip');
+  await store.remove('batch').catch(() => {});
+  const total = done.length + zipped.length;
+  const parts = [];
+  if (done.length) parts.push(done.length + ' PDF ' + (done.length > 1 ? 'enregistrés' : 'enregistré') + ' dans « ' + batch.name + ' », à côté des documents.');
+  if (zipped.length) parts.push(zipped.length + ' PDF ' + (zipped.length > 1 ? 'réunis' : 'placé') + ' dans une archive téléchargée (« ' + batch.name + ' (PDF).zip »).');
+  if (failed.length) parts.push('Non exportés : ' + failed.join(' ; ') + '.');
+  if (batch.missing.length) parts.push('Polices introuvables, remplacées dans les PDF : ' + batch.missing.join(', ') + '.');
+  splash(total ? 'Export terminé : ' + total + ' PDF' : "Aucun PDF n'a pu être créé", parts.join(' '), 'home');
+  window.retoucheBatch = { done, zipped, failed, missing: batch.missing };
+}
+
 async function prepare() {
+  if (new URLSearchParams(location.search).has('lot')) return prepareBatch();
   try { await resolvePending(); }
   catch (e) {
     if (e.expired) { splash('Connexion à Google Drive', 'Votre session Google a expiré : reconnectez-vous pour ouvrir ce document.', 'connect'); return; }
@@ -476,7 +572,7 @@ async function start() {
       }
     }];
     zHM.start(() => {
-      zHM.thrPort.onmessage = (e) => onThreadMessage(e, () => openDocument(zHM).catch(showFatal));
+      zHM.thrPort.onmessage = (e) => onThreadMessage(e, () => (batch ? runBatch(zHM) : openDocument(zHM)).catch(showFatal));
     });
   } catch (e) { showFatal(e); }
 }
@@ -1559,6 +1655,7 @@ async function openVersion(version, label) {
 }
 
 $('btn-back').addEventListener('click', () => {
+  if (batch || document.body.classList.contains('batch')) { location.href = './'; return; }   // export d'un dossier : rien à protéger ni à effacer
   if (modified && !confirm('Des modifications ne sont pas enregistrées. Quitter quand même ?')) return;
   modified = false;
   store.remove('pending').finally(() => { location.href = './'; });

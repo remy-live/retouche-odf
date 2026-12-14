@@ -336,6 +336,23 @@ check(true, 'la recherche couvre aussi les dossiers de l\'ordinateur');
 await page.fill('#drive-search', '');
 await page.screenshot({ path: path.join(out, 'accueil-nouveau.png'), fullPage: true });
 
+// 10 ter. Export PDF de tout un dossier Drive : un PDF par document, déposé dans le dossier.
+await page.goto(site);
+await page.click('#places [data-view="root"]');
+await page.click('#drive-list button:has-text("Cours 6e")');
+await page.waitForSelector('#btn-batch:not([hidden])');
+const docsInFolder = [...files.values()].filter((f) => f.parents.includes('f1') && f.mimeType.includes('opendocument')).map((f) => f.name);
+const logStart = log.length;
+await page.click('#btn-batch');
+await page.waitForURL('**/office.html?lot=1');
+await page.waitForFunction(() => window.retoucheBatch, null, { timeout: 240000 });
+const result = await page.evaluate(() => window.retoucheBatch);
+const made = log.slice(logStart).filter((l) => /\.pdf$/.test(l.name));
+check(result.done.length === docsInFolder.length && result.failed.length === 0 && result.zipped.length === 0, 'export du dossier : ' + result.done.length + ' PDF pour ' + docsInFolder.length + ' documents (' + result.done.join(', ') + ')');
+check(made.length === docsInFolder.length && made.every((l) => files.get(l.id).parents[0] === 'f1' && files.get(l.id).content.subarray(0, 4).toString() === '%PDF'), 'les PDF sont déposés dans le dossier Drive, à côté des documents');
+check((await page.textContent('#splash-title')).startsWith('Export terminé'), 'le bilan de l\'export est affiché (' + (await page.textContent('#splash-text')).slice(0, 80) + '…)');
+await page.screenshot({ path: path.join(out, 'export-dossier.png') });
+
 // 10 bis. Versions précédentes : on rouvre la version d'origine de cours.odt, puis on l'enregistre.
 await page.goto(site + 'office.html?drive=d2');
 await page.waitForFunction(() => window.retoucheOffice?.ready, null, { timeout: 120000 });

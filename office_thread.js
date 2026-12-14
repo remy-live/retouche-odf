@@ -672,6 +672,21 @@ const handlers = {
     ]);
     return {};
   },
+  /** Export en lot : ouvre un document sans l'afficher, l'exporte en PDF, le referme. */
+  convert({ path, out }) {
+    const hidden = [new css.beans.PropertyValue({ Name: 'Hidden', Value: true }), new css.beans.PropertyValue({ Name: 'ReadOnly', Value: true })];
+    const model = desktop.loadComponentFromURL('file://' + path, '_blank', 0, hidden);
+    if (!model) throw new Error("LibreOffice n'a pas pu ouvrir ce document.");
+    try {
+      const filter = [['writer', 'com.sun.star.text.TextDocument'], ['impress', 'com.sun.star.presentation.PresentationDocument'],
+        ['draw', 'com.sun.star.drawing.DrawingDocument'], ['calc', 'com.sun.star.sheet.SpreadsheetDocument']]
+        .find(([, service]) => model.supportsService(service))?.[0] || 'writer';
+      model.storeToURL('file://' + out, [new css.beans.PropertyValue({ Name: 'FilterName', Value: filter + '_pdf_Export' })]);
+    } finally {
+      try { model.close(true); } catch (e) { console.warn(e); }
+    }
+    return {};
+  },
   fonts() {
     const device = css.awt.Toolkit.create(context).createScreenCompatibleDevice(1, 1);
     return { names: [...new Set([...device.getFontDescriptors()].map((f) => f.Name))] };

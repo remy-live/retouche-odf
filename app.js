@@ -164,6 +164,28 @@ async function searchLocal(text) {
   return found;
 }
 
+let shown = [];   // contenu du dossier affiché (hors recherche)
+
+// Export PDF de tout le dossier : l'éditeur complet s'en charge, LibreOffice n'étant chargé qu'une fois.
+$('btn-batch').addEventListener('click', async () => {
+  const docs = shown.filter((item) => !item.folder);
+  const name = place.kind === 'drive' ? place.path.at(-1).name : place.path.at(-1) || placeName(place);
+  if (!docs.length) return;
+  if (!confirm('Créer un PDF pour ' + (docs.length > 1 ? 'chacun des ' + docs.length + ' documents' : 'le document') + ' de « ' + name + ' » ?\n'
+    + 'Les PDF sont enregistrés dans ce même dossier (un PDF du même nom est remplacé). Les sous-dossiers ne sont pas parcourus.')) return;
+  try {
+    let target = null;
+    if (place.kind === 'drive') target = { kind: 'drive', parent: place.path.at(-1).id };
+    else {
+      const dir = await localDir(place);
+      // Sans droit d'écriture dans le dossier, les PDF seront réunis dans une archive à télécharger.
+      if (await allowed(dir, true)) target = { kind: 'local', dir };
+    }
+    await store.set('batch', { name, target, items: docs.map((item) => (item.source === 'drive' ? { source: 'drive', id: item.id, name: item.name } : { source: 'local', name: item.name, handle: item.handle })) });
+    location.href = 'office.html?lot=1';
+  } catch (e) { fail(e); }
+});
+
 async function refresh() {
   const text = $('drive-search').value.trim();
   const turn = ++listing;
@@ -177,6 +199,7 @@ async function refresh() {
   $('nav-forward').disabled = trailAt >= trail.length - 1;
   $('drive-path').hidden = !!text;
   $('btn-allow').hidden = true;
+  $('btn-batch').hidden = true;
   $('btn-forget').hidden = !!text || place.kind !== 'local' || place.path.length > 0;
   $('btn-open-file').hidden = !!text || place.kind !== 'local';
   if (!text) renderPath();
@@ -220,6 +243,8 @@ async function refresh() {
     items.sort((a, b) => b.folder - a.folder || (byDate
       ? (b.modifiedTime || '').localeCompare(a.modifiedTime || '')
       : a.name.localeCompare(b.name, 'fr', { numeric: true, sensitivity: 'base' })));
+    shown = text ? [] : items;
+    $('btn-batch').hidden = !canRunOffice() || !shown.some((item) => !item.folder) || !(place.kind === 'local' || (place.kind === 'drive' && place.path.length));
     ul.replaceChildren(...items.map((item) => fileRow(item, () => {
       if (!item.folder) return item.source === 'drive' ? openFromDrive(item) : openLocalHandle(item.handle);
       if (item.source === 'drive') go({ kind: 'drive', view: text ? 'root' : place.view, path: [...(text ? [] : place.path), { id: item.id, name: item.name }] });

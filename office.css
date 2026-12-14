@@ -1,6 +1,8 @@
 body.office { overflow: hidden; }
 
 body.office { --bar: 52px; --tools: 0px; }
+/* Export d'un dossier : pas de document affiché, donc pas de boutons d'édition. */
+body.batch #btn-more, body.batch #btn-save, body.batch #btn-pdf, body.batch #btn-fonts, body.batch #btn-fullscreen, body.batch .switch, body.batch #doc-state { display: none !important; }
 body.office.tools-on { --tools: 46px; }
 
 #bar {
