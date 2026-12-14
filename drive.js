@@ -169,6 +169,18 @@ export async function upload(id, blob) {
   })).json();
 }
 
+/** Versions du fichier conservées par Drive, de la plus récente à la plus ancienne. */
+export async function revisions(id) {
+  const params = new URLSearchParams({ pageSize: '200', fields: 'revisions(id,modifiedTime,size,keepForever,lastModifyingUser(displayName))' });
+  const list = (await (await call(`${API}/${encodeURIComponent(id)}/revisions?${params}`)).json()).revisions || [];
+  return list.sort((a, b) => (b.modifiedTime || '').localeCompare(a.modifiedTime || ''));
+}
+
+/** Contenu d'une ancienne version. */
+export async function downloadRevision(id, revisionId) {
+  return (await call(`${API}/${encodeURIComponent(id)}/revisions/${encodeURIComponent(revisionId)}?alt=media`)).arrayBuffer();
+}
+
 /** Change le nom du fichier (son contenu et son historique ne bougent pas). */
 export async function rename(id, name) {
   return (await call(`${API}/${encodeURIComponent(id)}?supportsAllDrives=true&fields=${FIELDS}`, {

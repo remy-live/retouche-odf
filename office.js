@@ -1509,12 +1509,54 @@ $('btn-more').addEventListener('click', () => {
         toast('« ' + pdfName() + ' » enregistré dans Drive, à côté du document.');
       });
     } },
+    onDrive && { icon: 'history', label: 'Versions précédentes…', action: () => showVersions().catch(fail) },
     onDrive && { icon: 'link', label: 'Copier le lien direct', action: async () => {
       try { await navigator.clipboard.writeText(location.href); toast('Lien copié : il rouvre directement ce document.'); }
       catch { prompt('Lien direct vers ce document :', location.href); }
     } },
   ].filter(Boolean));
 });
+
+// ---------- Versions précédentes (historique de Google Drive) ----------
+
+async function showVersions() {
+  await ensureDrive();
+  const list = $('versions-list');
+  list.replaceChildren(emptyRow('Chargement…'));
+  $('versions-dialog').showModal();
+  const versions = await drive.revisions(pending.driveId);
+  const when = (time) => new Date(time).toLocaleString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  list.replaceChildren(...versions.map((version, rank) => {
+    const li = document.createElement('li');
+    const name = Object.assign(document.createElement('span'), { className: 'name', textContent: when(version.modifiedTime) });
+    const who = version.lastModifyingUser?.displayName;
+    const state = Object.assign(document.createElement('span'), { className: 'state', textContent: [who, version.size ? Math.max(1, Math.round(version.size / 1024)) + ' Ko' : ''].filter(Boolean).join(' · ') });
+    li.append(name, state);
+    if (rank === 0) state.textContent = 'version actuelle' + (state.textContent ? ' · ' + state.textContent : '');
+    else {
+      const open = Object.assign(document.createElement('button'), { textContent: 'Rouvrir' });
+      open.addEventListener('click', () => openVersion(version, when(version.modifiedTime)).catch(fail));
+      li.append(open);
+    }
+    return li;
+  }));
+  if (versions.length < 2) list.append(emptyRow("Drive n'a pas d'autre version de ce document."));
+}
+$('btn-versions-close').addEventListener('click', () => $('versions-dialog').close());
+
+/** Charge une ancienne version à la place du document affiché ; elle n'est écrite dans Drive que si l'on enregistre. */
+async function openVersion(version, label) {
+  if (modified && !confirm('Les modifications non enregistrées seront perdues. Rouvrir la version du ' + label + ' ?')) return;
+  $('versions-dialog').close();
+  toast('Téléchargement de la version du ' + label + '…');
+  const data = await drive.downloadRevision(pending.driveId, version.id);
+  // Même mécanisme que la copie de secours : la page se recharge sur ce contenu, marqué « non enregistré ».
+  pending = { ...pending, data, unsaved: true, savedAt: Date.now() };
+  await store.set('pending', pending);
+  modified = false;
+  sessionStorage.setItem('handoff', '1');
+  location.reload();
+}
 
 $('btn-back').addEventListener('click', () => {
   if (modified && !confirm('Des modifications ne sont pas enregistrées. Quitter quand même ?')) return;

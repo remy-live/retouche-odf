@@ -103,6 +103,14 @@ if (window.crossOriginIsolated === false && navigator.serviceWorker && navigator
   </div>
 </dialog>
 
+<!-- Versions précédentes du document (historique de Google Drive) -->
+<dialog id="versions-dialog">
+  <h2>Versions précédentes</h2>
+  <p class="muted">Google Drive garde les versions enregistrées (une trentaine de jours, ou les cent dernières). Rouvrir une version la charge ici sans rien effacer : elle ne remplace la version actuelle que si vous enregistrez ensuite.</p>
+  <ul id="versions-list"></ul>
+  <div class="dialog-actions"><button id="btn-versions-close">Fermer</button></div>
+</dialog>
+
 <canvas id="qtcanvas" contenteditable="true" oncontextmenu="event.preventDefault()" onkeydown="event.preventDefault()"></canvas>
 
 <div id="toast" role="status" hidden></div>

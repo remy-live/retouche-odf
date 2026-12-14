@@ -64,6 +64,13 @@ async function fakeDrive(route) {
   const id = decodeURIComponent(url.pathname.split('/files/')[1] || '');
   if (url.pathname.endsWith('/drives')) return json({ drives: [] });
   if (req.method() === 'GET' && !id) return json({ files: search(url.searchParams.get('q') || '').map(view) });
+  if (req.method() === 'GET' && id.includes('/revisions')) {
+    const [fileId, , revisionId] = id.split('/');
+    const f = files.get(fileId);
+    const all = [...(f.history || []), { id: f.headRevisionId, modifiedTime: f.modifiedTime, content: f.content }];
+    if (!revisionId) return json({ revisions: all.map((r) => ({ id: r.id, modifiedTime: r.modifiedTime, size: String(r.content.length), lastModifyingUser: { displayName: 'Professeur Test' } })) });
+    return route.fulfill({ status: 200, headers: { 'Access-Control-Allow-Origin': '*' }, contentType: f.mimeType, body: all.find((r) => r.id === revisionId).content });
+  }
   if (req.method() === 'GET') {
     const f = files.get(id);
     if (!f) return json({ error: { message: 'File not found' } }, 404);
@@ -79,6 +86,7 @@ async function fakeDrive(route) {
   }
   if (req.method() === 'PATCH') {
     const f = files.get(id);
+    (f.history ||= []).push({ id: f.headRevisionId, modifiedTime: f.modifiedTime, content: f.content });
     f.content = req.postDataBuffer();
     f.headRevisionId = 'r' + serial++;
     f.modifiedTime = new Date().toISOString();
@@ -327,6 +335,24 @@ await page.waitForFunction(() => [...document.querySelectorAll('#drive-list .lab
 check(true, 'la recherche couvre aussi les dossiers de l\'ordinateur');
 await page.fill('#drive-search', '');
 await page.screenshot({ path: path.join(out, 'accueil-nouveau.png'), fullPage: true });
+
+// 10 bis. Versions précédentes : on rouvre la version d'origine de cours.odt, puis on l'enregistre.
+await page.goto(site + 'office.html?drive=d2');
+await page.waitForFunction(() => window.retoucheOffice?.ready, null, { timeout: 120000 });
+await page.click('#btn-more');
+await page.click('#popover button:has-text("Versions précédentes")');
+await page.waitForSelector('#versions-list li button');
+const versions = await page.locator('#versions-list li').allTextContents();
+check(versions.length === 2 && versions[0].includes('version actuelle') && versions[0].includes('Professeur Test'), 'versions précédentes : la liste montre la version actuelle et l\'ancienne (' + versions.length + ')');
+await Promise.all([page.waitForEvent('load'), page.click('#versions-list li button')]);
+await page.waitForFunction(() => window.retoucheOffice?.ready, null, { timeout: 120000 });
+check(await page.evaluate(() => window.retoucheOffice.modified), 'l\'ancienne version est rouverte, signalée comme non enregistrée');
+check(textOf(files.get('d2').content, 'avant.odt').includes('PREMIER'), 'tant qu\'on n\'enregistre pas, Drive garde la version actuelle');
+await page.waitForTimeout(1500);
+await page.click('#btn-save');
+if (await page.isVisible('#conflict-dialog[open]')) await page.click('#conflict-dialog button[value="replace"]');
+await saved();
+check(!textOf(files.get('d2').content, 'restaure.odt').includes('PREMIER') && textOf(files.get('d2').content, 'restaure.odt').includes('volcan'), 'après enregistrement, Drive contient la version restaurée');
 
 // 11. Lien direct sans connexion : on propose de se connecter.
 await page.evaluate(() => localStorage.removeItem('driveToken'));
