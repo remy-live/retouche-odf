@@ -151,7 +151,7 @@ function onThreadMessage(e, onReady) {
       const dashed = Promise.resolve();
       // Tracé à la suite : le même outil est repris aussitôt (sauf la zone de texte, où l'on tape).
       const done = () => { settling = false; lastDrawn = Date.now(); };
-      if (repeatTool && lastTool && lastTool !== 'DrawText') dashed.then(() => call('armTool', { command: lastTool, props: {} })).catch(fail).finally(done);   // le style de l'outil est déjà réglé
+      if (repeatTool && lastTool && !TEXT_TOOLS.includes(lastTool)) dashed.then(() => call('armTool', { command: lastTool, props: {} })).catch(fail).finally(done);   // le style de l'outil est déjà réglé
       // Tracé unique : la forme reste sélectionnée, mais on revient en écriture.
       else { armDrawing(false); dashed.then(() => call('mode', { select: false })).catch(fail).finally(done); }
     }
@@ -611,6 +611,7 @@ document.addEventListener('keydown', (ev) => {
 // une barre de titre apparaît et la page se décale. On rétablit l'affichage aussitôt.
 document.addEventListener('keyup', (ev) => {
   if (ev.key !== 'Escape' || !helper) return;
+  if (!$('popover').hidden) closePopover();
   armDrawing(false);
   if (!drawing) setTimeout(() => setSelect(false), 250);   // Échap ramène toujours à l'écriture
   setTimeout(() => call('refull').then(refit).catch(() => {}), 150);
@@ -743,7 +744,8 @@ const TOOL_GROUPS = [
       { command: 'SymbolShapes.brace-pair', icon: 'braces', title: 'Accolades' },
       { command: 'CalloutShapes.rectangular-callout', icon: 'callout', title: 'Bulle' },
       { command: 'CalloutShapes.cloud-callout', icon: 'cloudCallout', title: 'Bulle de pensée' },
-      { command: 'DrawText', icon: 'textbox', title: 'Zone de texte' },
+      { command: 'DrawText', icon: 'textbox', title: 'Zone de texte', kinds: W },
+      { command: 'Text', icon: 'textbox', title: 'Zone de texte', kinds: DI },
     ] },
     { toggle: 'repeat', icon: 'repeat', title: 'Tracer à la suite : garder le même outil (Échap pour arrêter)' },
   ] },
@@ -916,6 +918,13 @@ async function distribute(axis) {
   if (!done) toast('Sélectionnez au moins trois formes (outil flèche, puis encadrez-les).');
 }
 let slideLabel = null;
+// La page affichée change aussi au clavier (Page suivante…) : le compteur suit.
+let slideTimer;
+for (const type of ['keyup', 'pointerup']) document.addEventListener(type, () => {
+  if (!slideLabel || !helper) return;
+  clearTimeout(slideTimer);
+  slideTimer = setTimeout(() => showSlide().catch(() => {}), 400);
+}, true);
 async function showSlide(step = 0) {
   const { index, count } = await call('slide', { step });
   if (slideLabel) slideLabel.textContent = (index + 1) + ' / ' + count;
@@ -1049,6 +1058,7 @@ function setSelect(on) {
   return call('mode', { select: on }).catch(fail);
 }
 
+const TEXT_TOOLS = ['DrawText', 'Text'];
 function armDrawing(on, command = lastTool) {
   if (on && selectMode) {   // choisir une forme à tracer fait quitter le mode sélection
     selectMode = false;
@@ -1058,8 +1068,8 @@ function armDrawing(on, command = lastTool) {
   arming = on;
   if (on) lastTool = command;
   // Curseur en croix pour tracer, curseur de texte pour la zone de texte.
-  document.body.classList.toggle('arming', on && command !== 'DrawText');
-  document.body.classList.toggle('arming-text', on && command === 'DrawText');
+  document.body.classList.toggle('arming', on && !TEXT_TOOLS.includes(command));
+  document.body.classList.toggle('arming-text', on && TEXT_TOOLS.includes(command));
 }
 
 function shapeStyle(props) {
@@ -1169,7 +1179,8 @@ function openGroup(tool, anchor) {
         call('armTool', { command: inner.command, props: nextStyle }).catch(fail);
         $('qtcanvas').focus();
         armDrawing(true, inner.command);
-      } else run(inner.command);
+      } else if (tool.group === 'slides') run(inner.command).then(() => showSlide()).catch(fail);
+      else run(inner.command);
       closePopover();
     });
     list.append(b);

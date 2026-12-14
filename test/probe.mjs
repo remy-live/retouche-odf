@@ -1,8 +1,10 @@
 // Scénarios : node test/probe.mjs document test/cas/scenario.js — ouvre le document dans l'éditeur complet,
-// puis exécute le scénario (corps d'une fonction asynchrone recevant page, call, shot, check).
+// puis exécute le scénario (corps d'une fonction asynchrone recevant page, call, shot, check, saveXml).
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { readFile, mkdtemp } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -31,10 +33,17 @@ await page.waitForFunction(() => window.retoucheOffice.ready, null, { timeout: 1
 await page.waitForTimeout(2500);
 const call = (cmd, args = {}) => page.evaluate(([c, a]) => window.retoucheOffice.call(c, a), [cmd, args]);
 const shot = (name) => page.screenshot({ path: name });
+/** Enregistre le document (téléchargement) et rend son content.xml. */
+const saveXml = async () => {
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#btn-save')]);
+  const file = path.join(await mkdtemp(path.join(tmpdir(), 'retouche-cas-')), download.suggestedFilename());
+  await download.saveAs(file);
+  return execFileSync('unzip', ['-p', file, 'content.xml']).toString();
+};
 let failures = 0;
 const check = (ok, label) => { console.log((ok ? '  ok   ' : '  ÉCHEC ') + label); if (!ok) failures++; };
 const AsyncFunction = (async () => {}).constructor;
-try { await new AsyncFunction('page', 'call', 'shot', 'check', await readFile(scriptFile, 'utf8'))(page, call, shot, check); }
+try { await new AsyncFunction('page', 'call', 'shot', 'check', 'saveXml', await readFile(scriptFile, 'utf8'))(page, call, shot, check, saveXml); }
 catch (e) { console.log('  ÉCHEC', e.message); failures++; }
 await browser.close();
 server.close();
